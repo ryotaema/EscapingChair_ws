@@ -1,0 +1,73 @@
+"""ESCAPE 状態の中身の BT。
+
+BT は結果（SUCCESS / FAILURE / RUNNING）を返すだけで、状態遷移は上位 FSM が決める。
+ノードは py_trees の Blackboard ではなく ChairContext を直接参照する。
+"""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
+import py_trees
+from py_trees.common import ParallelPolicy, Status
+
+if TYPE_CHECKING:
+    from .machine import ChairContext
+    from .model import EjectHandle
+
+
+class DriveAway(py_trees.behaviour.Behaviour):
+    """一定速度で一定時間走る。暫定: オドメトリが入ったら距離ベースにする。"""
+
+    def __init__(self, ctx: "ChairContext", name: str = "DriveAway"):
+        super().__init__(name)
+        self.ctx = ctx
+        self._start = 0.0
+
+    def initialise(self) -> None:
+        self._start = self.ctx.now
+
+    def update(self) -> Status:
+        p = self.ctx.params
+        if self.ctx.now - self._start >= p.escape_duration_s:
+            return Status.SUCCESS
+        self.ctx.cmd_linear = p.escape_linear_mps
+        self.ctx.cmd_angular = p.escape_angular_rps
+        return Status.RUNNING
+
+
+class EjectCushion(py_trees.behaviour.Behaviour):
+    """座布団を 1 回だけ射出する。射出済みフラグは指令した時点で立てる（結果によらず二重射出しない）。"""
+
+    def __init__(self, ctx: "ChairContext", name: str = "EjectCushion"):
+        super().__init__(name)
+        self.ctx = ctx
+        self._start = 0.0
+        self._handle: Optional["EjectHandle"] = None
+
+    def initialise(self) -> None:
+        self._start = self.ctx.now
+        self._handle = None
+
+    def update(self) -> Status:
+        p = self.ctx.params
+        elapsed = self.ctx.now - self._start
+        if self._handle is None:
+            if self.ctx.ejected:
+                self.feedback_message = "射出済みのためスキップ"
+                return Status.SUCCESS
+            if elapsed < p.eject_delay_s:
+                return Status.RUNNING
+            self.ctx.ejected = True
+            self._handle = self.ctx.actuators.eject()
+        if not self._handle.done():
+            return Status.FAILURE if elapsed > p.eject_delay_s + p.eject_timeout_s else Status.RUNNING
+        return Status.SUCCESS if self._handle.succeeded() else Status.FAILURE
+
+
+def build_escape_tree(ctx: "ChairContext") -> py_trees.behaviour.Behaviour:
+    # 逃走パターンを増やすときは、この上に Selector を置いて条件で選ぶ
+    return py_trees.composites.Parallel(
+        name="RunAndEject",
+        policy=ParallelPolicy.SuccessOnAll(synchronise=True),
+        children=[DriveAway(ctx), EjectCushion(ctx)],
+    )

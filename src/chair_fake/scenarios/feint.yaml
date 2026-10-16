@@ -1,0 +1,7 @@
+# 接近 → 立ち止まって近くに居続ける（WARY タイムアウトでフェイント）→ 離れる
+steps:
+  - {at: 0.0, preset: none}
+  - {at: 2.0, preset: far}
+  - {at: 4.0, preset: near}
+  - {at: 11.0, preset: far}
+  - {at: 14.0, preset: none}

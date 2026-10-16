@@ -1,0 +1,11 @@
+# behavior ノードのパラメータ。省略した項目は chair_behavior/core/params.py の既定値。
+behavior:
+  ros__parameters:
+    tick_rate_hz: 20.0
+    wary_distance_m: 1.2
+    sit_sign_on_frames: 5
+    wary_timeout_s: 5.0
+    escape_linear_mps: -0.5
+    escape_duration_s: 1.5
+    eject_delay_s: 0.0
+    taunt_periodic_interval_s: 30.0

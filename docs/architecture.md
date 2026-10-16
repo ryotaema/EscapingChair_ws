@@ -1,0 +1,48 @@
+# 制御ソフトの構成（暫定）
+
+## データの流れ
+
+```
+認識ノード / fake_perception ──PersonState──┐
+マイコン / mock_hardware ──SafetyStatus────┤
+                                           ▼
+                    behavior_node（20 Hz）
+                    ┌───────────────────────────────────────────┐
+                    │ EventDetector  デバウンス・ヒステリシス → イベント集合 │
+                    │ HSM（遷移表）  遷移を決めるのはここだけ               │
+                    │   └ ESCAPE の中身 = BT（逃走 ∥ 射出）→ 結果を返すだけ │
+                    │ TauntScheduler 遷移・状態を見て煽りを出す            │
+                    └───────────────────────────────────────────┘
+                      │cmd_vel(毎tick)  │ejector/eject   │voice/taunt   │behavior/state
+                      ▼                 ▼                ▼              ▼
+                   走行（マイコン）   射出機構         音声担当ノード    ログ・UI
+```
+
+## 状態
+
+```
+ROOT
+├─ MANUAL      起動直後はここ（勝手に動かない）
+├─ EMERGENCY   どこからでも遷移。復帰は手動リセット（→ MANUAL）のみ
+└─ AUTO
+   ├─ SEARCH → WATCH → WARY → ESCAPE → OBSERVE → COOLDOWN → WATCH / SEARCH
+   │                     └(離れる/タイムアウト = フェイント)→ WATCH
+```
+
+遷移表は `src/chair_behavior/chair_behavior/core/machine.py` の `build_transitions()`。
+閾値は `core/params.py`（ROS パラメータ・`chair_bringup/config/behavior.yaml` で上書き可）。
+
+## 設計ルール
+
+- 状態遷移を決めるのは FSM だけ。BT は SUCCESS / FAILURE / RUNNING を返すだけ。
+- 外部イベント（非常停止など）による遷移は、状態の更新（BT の tick）より先に判定する。
+- 走行指令は毎 tick 0 から始まり、状態が書かなければ停止。停止中も 0 を送り続ける（マイコン WDT 用）。
+- 射出は ESCAPE の BT からのみ。射出済みフラグは指令した時点で立て、再装填（AUTO 外）で解除。
+- `core/` は rclpy を import しない（pytest だけで検証できるように）。
+
+## 拡張のしかた
+
+- 状態を増やす: `build_states()` に追加し、`build_transitions()` に行を足す。
+- 逃走パターンを増やす: `escape_tree.py` で Selector を置き、条件で選ぶ。
+- 新しい入力（座面センサ等）: msg を追加 → `EventDetector` でイベント化 → 遷移表で使う。
+- 実機化: `chair_fake` のモックを、同じトピック・サービス名の実ノードに置き換える。

@@ -1,0 +1,9 @@
+# 接近 → 座る兆候 → 逃走＋射出 → 尻もち（煽り FAILED_SIT）→ 立ち去る
+steps:
+  - {at: 0.0, preset: none}
+  - {at: 2.0, preset: far}
+  - {at: 4.0, preset: near}
+  - {at: 6.0, preset: sit_sign}
+  - {at: 7.0, preset: on_floor}
+  - {at: 10.0, preset: far}
+  - {at: 13.0, preset: none}
