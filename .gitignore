@@ -11,3 +11,5 @@ __pycache__/
 rosbag*/
 *.pt
 *.onnx
+
+material/

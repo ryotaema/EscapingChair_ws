@@ -5,7 +5,7 @@
 - 開発: この PC（Ubuntu 22.04 / ROS 2 Humble）
 - 実機搭載: メンバーのノート PC（G TUNE W4、RTX 5060 Laptop）に `git pull` → ビルドして運用
 - 設計メモ: [docs/architecture.md](docs/architecture.md)、未決事項: [docs/open_questions.md](docs/open_questions.md)
-- 元資料: `material/`
+- 元資料: `material/`（git 管理外。チーム内で別途共有）
 
 ## パッケージ
 
