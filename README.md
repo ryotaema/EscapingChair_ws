@@ -14,6 +14,8 @@
 | `chair_interfaces` | msg 定義（PersonState / SafetyStatus / RobotState / TauntEvent） |
 | `chair_behavior` | 上位 FSM ＋ ESCAPE の BT（py_trees）。ロジックは `core/` に ROS 非依存で実装 |
 | `chair_fake` | 疑似認識（キーボード／シナリオ）とモックハードウェア |
+| `chair_description` | 簡易 URDF（STP から寸法を拾った暫定値、前方カメラ付き） |
+| `chair_gazebo` | Gazebo Fortress の会場ワールド（人アクター付き）、ros_gz_bridge 設定 |
 | `chair_bringup` | launch と設定 |
 
 ## セットアップ（開発機・搭載 PC 共通）
@@ -37,6 +39,26 @@ ros2 launch chair_bringup fake.launch.py          # 端末1
 ros2 run chair_fake fake_perception               # 端末2: 0〜5 キーで人の状態を切替
 ros2 service call /behavior/auto std_srvs/srv/Trigger   # 端末3: AUTO 開始
 ```
+
+## シミュレーション（Gazebo Fortress）
+
+```bash
+ros2 launch chair_bringup sim.launch.py                        # 人（sim_person）が自動で色々な状況を作る
+ros2 launch chair_bringup sim.launch.py seed:=7                # 乱数固定（同じ展開を再現）
+ros2 launch chair_bringup sim.launch.py person:=keyboard       # 認識はキーボード（別端末で fake_perception）
+ros2 launch chair_bringup sim.launch.py scenario:=sit_failed   # 認識はシナリオ再生
+ros2 launch chair_bringup sim.launch.py gui:=false             # ヘッドレス
+ros2 launch chair_gazebo gazebo.launch.py world:=arena_actor.sdf  # 歩行アニメーション付きの人（見た目確認用）
+```
+
+- `sim_person`: 人モデルを動かし（座る／立ち止まる／しゃがみかけ／素通り、尻もち後は追いかける）、
+  真値から `PersonState` を出す（画角外・検出漏れ・距離ノイズあり）。行動の重みなどはノードのパラメータ。
+- sim では射出の 8 秒後にオペレーターの再装填を自動で真似る（`auto_reload_s:=0` で無効）。
+- 人モデルは衝突なし（椅子をすり抜ける）。真値は `/ground_truth/odom`（椅子）、`/person/odom`（人）。
+- `arena_actor.sdf` は初回起動時に人アクターのメッシュを Fuel からダウンロードする。
+- 出力トピック: `/odom`, `/tf`, `/joint_states`, `/front_camera/image_raw`, `/front_camera/camera_info`, `/clock`
+- 手動で動かす: MANUAL 状態で `ros2 run teleop_twist_keyboard teleop_twist_keyboard --ros-args -r cmd_vel:=manual/cmd_vel`
+- 機体寸法を CAD から拾い直す: `tools/stp_parts.py`
 
 その他の操作:
 

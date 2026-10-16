@@ -195,3 +195,23 @@ def test_nan_distance_is_not_near():
     h = Harness()
     h.command("auto")
     assert h.run(1.0, "nan_distance") == "WATCH"
+
+
+def test_auto_requires_safety_signal_at_startup():
+    h = Harness()
+    h.safety_alive = False  # マイコンがまだ起動していない
+    h.run(1.0, "far")
+    assert h.command("auto") == "MANUAL"
+    assert "EMERGENCY" not in h.states  # 未受信は「途絶」ではない
+    h.safety_alive = True
+    assert h.command("auto") == "SEARCH"
+
+
+def test_autostart_waits_for_safety_signal():
+    h = Harness(autostart=True)
+    h.safety_alive = False
+    assert h.run(1.0) == "MANUAL"
+    h.safety_alive = True
+    assert h.run(0.2) == "SEARCH"
+    h.command("manual")
+    assert h.run(0.5) == "MANUAL"  # 一度 AUTO に入ったら autostart は再発火しない

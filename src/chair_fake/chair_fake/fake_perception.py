@@ -30,7 +30,7 @@ class FakePerception(Node):
         if scenario_path:
             with open(scenario_path) as f:
                 self._scenario = sorted(yaml.safe_load(f)["steps"], key=lambda s: s["at"])
-            self._t0 = self.get_clock().now()
+            self._t0 = None  # sim 時間では /clock 受信前は 0 なので、時刻が進んでから記録する
             self.create_timer(0.05, self._play)
             self.get_logger().info(f"シナリオ再生: {scenario_path}")
 
@@ -46,7 +46,12 @@ class FakePerception(Node):
         self.pub.publish(msg)
 
     def _play(self) -> None:
-        elapsed = (self.get_clock().now() - self._t0).nanoseconds * 1e-9
+        now = self.get_clock().now()
+        if self._t0 is None:
+            if now.nanoseconds == 0:
+                return
+            self._t0 = now
+        elapsed = (now - self._t0).nanoseconds * 1e-9
         while self._scenario and self._scenario[0]["at"] <= elapsed:
             self.set_preset(self._scenario.pop(0)["preset"])
 

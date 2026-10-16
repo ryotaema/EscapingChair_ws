@@ -50,7 +50,9 @@ class EventDetector:
         p = self._p
         events: set[str] = set()
 
-        if safety is None or now - safety.stamp > p.safety_timeout_s:
+        if safety is None:
+            events.add("safety_unknown")  # 起動直後でまだ受信していない（途絶とは区別する）
+        elif now - safety.stamp > p.safety_timeout_s:
             events.add("safety_lost")
         elif safety.estop_active:
             events.add("estop")

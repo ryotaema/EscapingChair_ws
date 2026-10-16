@@ -23,6 +23,7 @@ setup(
         'console_scripts': [
             'fake_perception = chair_fake.fake_perception:main',
             'mock_hardware = chair_fake.mock_hardware:main',
+            'sim_person = chair_fake.sim_person:main',
         ],
     },
 )

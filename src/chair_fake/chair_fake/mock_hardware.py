@@ -3,6 +3,8 @@
 - safety/status を周期送信（mock/set_estop で非常停止を切り替え）
 - ejector/eject サービスで射出をログ出力
 - cmd_vel と voice/taunt をログ出力
+- auto_reload_s > 0 なら、射出の auto_reload_s 秒後にオペレーターの再装填を真似る
+  （/behavior/manual → /behavior/reload → /behavior/auto）。sim で何度も試すため
 """
 import rclpy
 from chair_interfaces.msg import SafetyStatus, TauntEvent
@@ -27,6 +29,11 @@ class MockHardware(Node):
         self.create_subscription(Twist, "cmd_vel", self._on_cmd, 10)
         self.create_subscription(TauntEvent, "voice/taunt", self._on_taunt, 10)
 
+        self.auto_reload_s = self.declare_parameter("auto_reload_s", 0.0).value
+        self._behavior = {n: self.create_client(Trigger, f"behavior/{n}") for n in ("manual", "reload", "auto")}
+        self._reload_steps: list[tuple[float, str]] = []
+        self.create_timer(0.1, self._run_reload_steps)
+
     def _publish_safety(self):
         msg = SafetyStatus()
         msg.header.stamp = self.get_clock().now().to_msg()
@@ -45,8 +52,22 @@ class MockHardware(Node):
         res.message = "射出" if res.success else "未装填または非常停止中"
         if res.success:
             self.loaded = False
+            if self.auto_reload_s > 0:
+                t = self._now() + self.auto_reload_s
+                self._reload_steps = [(t, "manual"), (t + 0.3, "reload"), (t + 0.6, "auto")]
         self.get_logger().warn(f"[射出機構] {res.message}")
         return res
+
+    def _now(self) -> float:
+        return self.get_clock().now().nanoseconds * 1e-9
+
+    def _run_reload_steps(self):
+        if self._reload_steps and self._now() >= self._reload_steps[0][0]:
+            name = self._reload_steps.pop(0)[1]
+            if name == "reload":
+                self.loaded = True
+                self.get_logger().info("[オペレーター] 座布団を再装填")
+            self._behavior[name].call_async(Trigger.Request())
 
     def _on_reload(self, req, res):
         self.loaded = True

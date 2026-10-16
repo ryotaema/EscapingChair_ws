@@ -89,7 +89,7 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
         return not (c.ejected and p.require_cushion_for_escape)
 
     def safe(c: ChairContext) -> bool:
-        return not ({"estop", "safety_lost"} & c.events)
+        return not ({"estop", "safety_lost", "safety_unknown"} & c.events)
 
     return [
         # ---- 全状態共通（親に書くと子孫すべてに効く。上ほど優先） ----
@@ -97,7 +97,7 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
         T("ROOT", "EMERGENCY", event="safety_lost", name="safety_lost"),
         # ---- 運転モード ----
         T("EMERGENCY", "MANUAL", event="cmd_reset", guard=safe, name="reset"),
-        T("MANUAL", "AUTO", event="cmd_auto", name="start_auto"),
+        T("MANUAL", "AUTO", event="cmd_auto", guard=safe, name="start_auto"),
         T("AUTO", "MANUAL", event="cmd_manual", name="stop_auto"),
         # ---- AUTO 内 ----
         T("SEARCH", "WATCH", event="person_detected", name="found"),
@@ -141,7 +141,8 @@ class ChairBehavior:
         self._person: Optional[PersonObs] = None
         self._safety: Optional[SafetyObs] = None
         self._manual: tuple[float, float, float] = (0.0, 0.0, float("-inf"))
-        self._commands: set[str] = {"cmd_auto"} if params.autostart else set()
+        self._commands: set[str] = set()
+        self._autostart_pending = params.autostart  # AUTO に入れるまで開始指令を出し続ける
 
     def on_person(self, obs: PersonObs) -> None:
         self._person = obs
@@ -167,6 +168,8 @@ class ChairBehavior:
 
         events = self._detector.update(self._person, self._safety, now) | self._commands
         self._commands = set()
+        if self._autostart_pending:
+            events.add("cmd_auto")
         ctx.events = events
 
         if not self.fsm.started:
@@ -176,6 +179,8 @@ class ChairBehavior:
             ctx.ejected = False
 
         record = self.fsm.step(ctx, events, now)
+        if self.fsm.is_active("AUTO"):
+            self._autostart_pending = False
         kind = self._taunts.update(record, self.fsm.leaf, now)
         if kind is not None:
             ctx.actuators.taunt(kind, self.fsm.leaf)
