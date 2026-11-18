@@ -2,8 +2,7 @@
 
 座ろうとすると逃げる椅子ロボットの ROS 2 ワークスペース。
 
-- 開発: この PC（Ubuntu 22.04 / ROS 2 Humble）
-- 実機搭載: メンバーのノート PC（G TUNE W4、RTX 5060 Laptop）に `git pull` → ビルドして運用
+- 動作環境: Ubuntu 22.04 / ROS 2 Humble
 - 設計メモ: [docs/architecture.md](docs/architecture.md)
 - 元資料: `material/`（git 管理外。チーム内で別途共有）
 
@@ -116,7 +115,7 @@ ros2 run chair_perception perception_replay bags/sit_try1 --params src/chair_per
   カメラの位置を変えたら、写る範囲を `python3 tools/camera_coverage.py --height 0.86 --pitch 20 --hfov 90` で確認する。
 - 歩行アクターで通し確認: `ros2 launch chair_gazebo gazebo.launch.py world:=arena_actor.sdf gui:=false` と
   `ros2 launch chair_bringup perception.launch.py source:=sim view:=true`
-- 設計と残課題: [docs/perception.md](docs/perception.md)
+- 設計: [docs/perception.md](docs/perception.md)
 
 ## テスト
 

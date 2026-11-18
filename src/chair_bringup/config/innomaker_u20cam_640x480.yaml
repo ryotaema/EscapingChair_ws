@@ -1,5 +1,5 @@
 # 前カメラ Innomaker U20CAM-1080p-S1（USB 0c45:6366）のキャリブレーション．640x480 MJPG，plumb_bob
-# 2026-11-17 撮影（101 枚，RMS 0.59 px，画像は material/calibration/innomaker_u20cam_20261117）
+# 101 枚から求めた（RMS 0.59 px）
 # 正しいのは: 同じ個体・同じ解像度・ピントリングを動かしていないときだけ．撮り直しは ~/playGround/camera_calib_check
 image_width: 640
 image_height: 480
