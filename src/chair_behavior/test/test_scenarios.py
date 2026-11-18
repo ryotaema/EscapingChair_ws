@@ -91,21 +91,100 @@ def test_full_cycle_sit_failed():
     h.to_wary()
     assert h.run(0.5, "sit_sign") == "ESCAPE"
     assert any(lin != 0.0 for lin, _ in h.cmds[-5:])
-    assert h.act.ejects == 1
+    assert h.act.ejects == 1  # 座布団は逃走と同時に出す（けが防止）
     assert h.run(2.0) == "OBSERVE"
     assert h.cmds[-1] == (0.0, 0.0)
     assert h.run(1.0, "on_floor") == "COOLDOWN"
     assert TauntKind.FAILED_SIT in h.act.taunts
-    assert h.run(4.0, "far") == "WATCH"
+    assert h.run(4.0, "far") == "RETURN"  # 人が離れたら，逃げた分だけ前進して戻る
+    assert h.cmds[-1][0] > 0.0
+    assert h.run(3.0) == "WATCH"
+    assert abs(h.bh.ctx.offset_m) < 0.02
 
 
 def test_robot_lost_when_person_sits():
     h = Harness()
     h.to_wary()
-    h.run(0.5, "sit_sign")
-    h.run(2.0)
-    assert h.run(1.0, "seated") == "COOLDOWN"
+    h.run(1.0, "sit_sign")
+    h.run(1.5)
+    assert h.run(1.0, "seated") == "OCCUPIED"
     assert h.act.taunts[-1] == TauntKind.ROBOT_LOST
+    assert h.run(3.0) == "OCCUPIED"  # 座っている間は動かない
+    assert all(c == (0.0, 0.0) for c in h.cmds[-60:])
+    assert h.run(h.bh.params.occupied_clear_s + 0.2, "far") == "COOLDOWN"
+
+
+def test_feint_crouch_does_not_eject_when_confirm_is_set():
+    h = Harness(eject_confirm_s=0.4)
+    h.to_wary()
+    assert h.run(0.35, "sit_sign") == "ESCAPE"  # しゃがみかけて，腰が止まる
+    h.run(2.0, "near")
+    assert h.act.ejects == 0
+    assert not h.bh.ctx.ejected  # 座布団は残るので，次は逃げられる
+    assert h.bh.ctx.offset_m < -0.5
+
+
+def test_seated_without_escape_is_noticed():
+    h = Harness(require_cushion_for_escape=True)
+    h.command("auto")
+    h.run(1.0, "far")
+    assert h.run(1.0, "seated") == "OCCUPIED"  # WATCH 中に座られても気づく
+    assert h.act.taunts[-1] == TauntKind.ROBOT_LOST
+
+
+def test_return_aborts_when_person_comes_near():
+    h = Harness()
+    h.to_wary()
+    h.run(1.0, "sit_sign")
+    h.run(1.5)
+    h.run(1.0, "on_floor")
+    assert h.run(3.5, "far") == "RETURN"
+    assert h.run(0.5, "near") == "WARY"
+    assert h.cmds[-1] == (0.0, 0.0)
+    assert h.bh.ctx.offset_m < -0.1  # 戻りきっていない分は覚えている
+
+
+def test_reload_in_manual_keeps_home_but_manual_drive_resets_it():
+    h = Harness()
+    h.to_wary()
+    h.run(1.0, "sit_sign")
+    h.run(1.5)
+    offset = h.bh.ctx.offset_m
+    assert offset < -0.5
+    h.command("manual")  # オペレーターの再装填（MANUAL を通るだけ）
+    h.command("reload")
+    h.command("auto")
+    assert h.bh.ctx.offset_m == offset
+    h.command("manual")
+    h.bh.on_manual_cmd(0.2, 0.0, stamp=h.now)  # 手で動かした
+    h.run(0.2)
+    assert h.bh.ctx.offset_m == 0.0
+
+
+def test_sit_sign_right_after_watch_escapes_without_waiting_for_wary():
+    h = Harness()
+    h.command("auto")
+    assert h.run(0.3, "far") == "WATCH"
+    assert h.run(0.4, "sit_sign") == "ESCAPE"  # watch_min_s（1 秒）を待たない
+
+
+def test_no_return_when_disabled():
+    h = Harness(return_home=False)
+    h.to_wary()
+    h.run(1.0, "sit_sign")
+    h.run(1.5)
+    h.run(1.0, "on_floor")
+    assert h.run(6.0, "far") == "WATCH"
+    assert "RETURN" not in h.states
+
+
+def test_confirmed_eject_waits_for_sit_sign_to_continue():
+    h = Harness(eject_confirm_s=0.4)
+    h.to_wary()
+    assert h.run(0.5, "sit_sign") == "ESCAPE"
+    assert h.act.ejects == 0
+    h.run(0.5)
+    assert h.act.ejects == 1
 
 
 @pytest.mark.parametrize("action", ["walk_away", "stand_still"])
@@ -163,8 +242,8 @@ def test_stale_perception_means_person_lost():
 def test_no_double_eject_until_reload():
     h = Harness()
     h.to_wary()
-    h.run(0.5, "sit_sign")
-    h.run(2.0)
+    h.run(1.0, "sit_sign")
+    h.run(1.5)
     h.run(1.0, "on_floor")
     h.run(4.0, "far")
     assert h.run(1.0, "near") == "WARY"
@@ -177,8 +256,9 @@ def test_no_double_eject_until_reload():
     h.command("manual")
     h.command("reload")
     assert not h.bh.ctx.ejected
+    h.run(1.0, "far")  # 人が離れてから AUTO に戻す（座る兆候のままなら WATCH からすぐ逃げる）
     h.to_wary()
-    assert h.run(0.5, "sit_sign") == "ESCAPE"
+    assert h.run(1.0, "sit_sign") == "ESCAPE"
     assert h.act.ejects == 2
 
 

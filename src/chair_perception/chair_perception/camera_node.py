@@ -8,6 +8,10 @@
 CameraInfo の内部パラメータは calibration_file（tools/calibrate_camera.py か ROS の camera_calibration が出す
 YAML）から読む．なければ camera_hfov_deg（と fx）から作り，歪みなしとする．
 キャリブレーションと違う解像度で使うときは fx などを拡大縮小する（歪み係数はそのまま使える）．
+rotate:   画像を時計回りに回す角度（0 / 90 / 180 / 270．-90 は 270）．カメラを 90° 回して縦長に付けるとき用．
+          CameraInfo（大きさ・内部パラメータ・歪み係数）も回した画像に合わせるので，キャリブレーションは回す前の
+          画像でとったものをそのまま使う．向きは，回したあとの画像で人の頭が上に来るほうを選ぶ．
+          width / height / camera_hfov_deg は回す前（カメラが出す画像）の値．
 camera_controls: Webカメラの露光などを開いた直後に書く（"auto_exposure=1,exposure_time_absolute=100,gain=30"）．
           名前と範囲は `ros2 run chair_perception v4l2_controls /dev/video0` で見られる．空なら何も変えない．
 """
@@ -28,6 +32,7 @@ from sensor_msgs.msg import CameraInfo, CompressedImage, Image
 from std_msgs.msg import Header
 
 from . import v4l2_controls
+from .core.camera import normalize_rotation, rotate_image, rotate_intrinsics
 from .ros_convert import bgr_to_image
 
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".bmp")
@@ -47,6 +52,7 @@ class CameraNode(Node):
         self.jpeg_quality = p("jpeg_quality", 85).value
         self.hfov = math.radians(p("camera_hfov_deg", 90.0).value)
         self.fx = p("fx", 0.0).value  # 0 なら画角から計算
+        self.rotate = normalize_rotation(p("rotate", 0).value)
         controls = str(p("camera_controls", "").value)
         self.calib = load_calibration(p("calibration_file", "").value)
         if self.calib:
@@ -79,7 +85,9 @@ class CameraNode(Node):
         self.info_pub = self.create_publisher(CameraInfo, "front_camera/camera_info", qos_profile_sensor_data)
         self.jpeg_pub = self.create_publisher(CompressedImage, "front_camera/image_raw/compressed", image_qos)
         self.create_timer(1.0 / fps, self._tick)
-        self.get_logger().info(f"カメラ入力 {self.source}（{fps:.1f} fps）")
+        self._checked_size = None
+        self.get_logger().info(f"カメラ入力 {self.source}（{fps:.1f} fps）"
+                               + (f"，画像を時計回りに {self.rotate}° 回して送る" if self.rotate else ""))
 
     def _apply_controls(self, controls: str) -> None:
         """露光などを書く（docs/dds_image_transport.md の「カメラの設定」）．失敗してもカメラは止めない"""
@@ -112,16 +120,20 @@ class CameraNode(Node):
             return
         if self.files or os.path.isfile(self.source):
             img = _letterbox(img, self.width, self.height)
+        raw_w, raw_h = img.shape[1], img.shape[0]
+        img = rotate_image(img, self.rotate)
         header = Header(stamp=self.get_clock().now().to_msg(), frame_id=self.frame_id)
         self.image_pub.publish(bgr_to_image(img, header))
-        self.info_pub.publish(self._info(header, img.shape[1], img.shape[0]))
+        self.info_pub.publish(self._info(header, raw_w, raw_h))
         if self.compressed and self.jpeg_pub.get_subscription_count() > 0:
             ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, self.jpeg_quality])
             if ok:
                 self.jpeg_pub.publish(CompressedImage(header=header, format="jpeg", data=array.array("B", buf.tobytes())))
 
     def _info(self, header, w: int, h: int) -> CameraInfo:
+        """w, h は回す前の画像の大きさ．回す前の内部パラメータを作ってから，rotate に合わせて回す"""
         if self.calib:
+            self._check_calib_size(w, h)
             sx, sy = w / self.calib["size"][0], h / self.calib["size"][1]
             k = self.calib["k"]
             fx, fy, cx, cy = k[0] * sx, k[4] * sy, k[2] * sx, k[5] * sy
@@ -129,12 +141,27 @@ class CameraNode(Node):
         else:
             fx = fy = self.fx or (w / 2) / math.tan(self.hfov / 2)
             cx, cy, model, d = w / 2, h / 2, "plumb_bob", [0.0] * 5
+        k = [fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0]
+        w, h, k, d = rotate_intrinsics(w, h, k, model, d, self.rotate)
+        fx, fy, cx, cy = k[0], k[4], k[2], k[5]
         msg = CameraInfo(header=header, width=w, height=h, distortion_model=model)
-        msg.k = [fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0]
+        msg.k = k
         msg.d = [float(x) for x in d]
         msg.r = [1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]
         msg.p = [fx, 0.0, cx, 0.0, 0.0, fy, cy, 0.0, 0.0, 0.0, 1.0, 0.0]
         return msg
+
+
+    def _check_calib_size(self, w: int, h: int) -> None:
+        """キャリブレーションと縦横比が違えば一度だけ警告する（4:3 でとった値を 16:9 に使うなど．拡大縮小では合わない）"""
+        if self._checked_size == (w, h):
+            return
+        self._checked_size = (w, h)
+        cw, ch = self.calib["size"]
+        if abs(w / h - cw / ch) > 0.01:
+            hint = "（回したあとの画像でとったのなら，回す前の画像でとり直す）" if abs(w / h - ch / cw) < 0.01 else ""
+            self.get_logger().warning(f"キャリブレーション（{cw}x{ch}）と画像（{w}x{h}，回す前）の縦横比が違う．"
+                                      f"この解像度でキャリブレーションし直す{hint}")
 
 
 def load_calibration(path: str) -> dict | None:

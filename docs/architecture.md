@@ -25,9 +25,16 @@ ROOT
 ├─ MANUAL      起動直後はここ（勝手に動かない）
 ├─ EMERGENCY   どこからでも遷移。復帰は手動リセット（→ MANUAL）のみ
 └─ AUTO
-   ├─ SEARCH → WATCH → WARY → ESCAPE → OBSERVE → COOLDOWN → WATCH / SEARCH
+   ├─ SEARCH → WATCH → WARY → ESCAPE → OBSERVE → COOLDOWN → RETURN → WATCH / SEARCH
+   │                     │                    └(座られた)→ OCCUPIED → COOLDOWN
    │                     └(離れる/タイムアウト = フェイント)→ WATCH
 ```
+
+- ESCAPE：逃走と座布団の射出を同時に行う．座布団は，逃げたときに座ろうとしていた人がけがをしないためのもの．
+  射出済み（未装填）なら逃げない（座布団なしで床に落とさない）．
+- OCCUPIED：WATCH・WARY・OBSERVE・RETURN で座られたら止まり，立つまで動かない．
+- RETURN：逃げた分（走行指令の積算）だけ前進して元の位置に戻る．人が近い・座っている・床にいるときは戻らない．
+  戻る途中で人が近づけば WARY へ．逃げ続けて壁際に追い込まれないため（`return_home: false` で戻らない）．
 
 遷移表は `src/chair_behavior/chair_behavior/core/machine.py` の `build_transitions()`。
 閾値は `core/params.py`（ROS パラメータ・`chair_bringup/config/behavior.yaml` で上書き可）。

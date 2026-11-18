@@ -24,7 +24,7 @@
 sudo apt install ros-humble-py-trees python3-pytest   # 初回のみ（rosdep でも入る）
 cd ~/playGround/EscapingChair_ws
 rosdep install --from-paths src --ignore-src -y
-colcon build --symlink-install
+colcon build --symlink-install --base-paths src   # src/ の下だけをビルドする
 source install/setup.bash
 ```
 
@@ -60,6 +60,8 @@ ros2 service call /behavior/auto std_srvs/srv/Trigger   # 端末3: AUTO 開始
 ros2 launch chair_bringup sim.launch.py                        # 人（sim_person）が自動で色々な状況を作る
 ros2 launch chair_bringup sim.launch.py seed:=7                # 乱数固定（同じ展開を再現）
 ros2 launch chair_bringup sim.launch.py perception:=synthetic  # 認識を疑似関節＋chair_perception の判定に替える（view:=true で骨格表示）
+ros2 launch chair_bringup sim.launch.py perception:=camera     # 人のメッシュを sim のカメラで撮り，本物の姿勢推定にかける（GPU を使う）
+ros2 launch chair_bringup sim.launch.py behavior:="return_home:false"  # behavior のパラメータを上書き（"名前:値;名前:値"）
 ros2 launch chair_bringup sim.launch.py person:=keyboard       # 認識はキーボード（別端末で fake_perception）
 ros2 launch chair_bringup sim.launch.py scenario:=sit_failed   # 認識はシナリオ再生
 ros2 launch chair_bringup sim.launch.py gui:=false             # ヘッドレス
@@ -71,6 +73,9 @@ ros2 launch chair_gazebo gazebo.launch.py world:=arena_actor.sdf  # 歩行アニ
 - `perception:=synthetic`: sim_person の真値（人の位置・向き・腰の高さ）から 3D 関節を作ってカメラに投影し，
   誤差（画素ノイズ・関節の抜け・見落とし）を足して，実機と同じ判定（`chair_perception/core`）にかける．
   behavior が受け取るのはこの結果で，真値は `/sim/person_state_truth` に移る．5 秒ごとに真値との誤差をログに出す．
+- `perception:=camera`: ワールドを `arena_human.sdf` にする．見えない人モデルの位置と腰の高さに，人のメッシュ（Gazebo Fuel の actor）を
+  プラグイン `chair_person_actor`（`chair_gazebo/src/person_actor.cpp`）が合わせて動かす（歩く・立つ・腰を下ろす．床に座り込むのは座った姿勢のまま下げる）．
+  その画像を `perception_node` にかける．カメラの位置と画角は URDF のもの．
 - 条件（カメラ位置・姿勢推定モデル）を変えて sim を何回も回し，座らせなかった率・フェイントでの射出などを比べる：
   `python3 tools/sim_eval.py`（`--seeds`，`--duration`，`--parallel`，`--config`．結果は `sim_eval_out/summary.md`）．
   カメラの描画を切って実時間より速く回し，並列の回は `ROS_DOMAIN_ID` と `IGN_PARTITION` を分ける．
@@ -100,6 +105,7 @@ ros2 launch chair_bringup perception.launch.py source:=clip.mp4      # 動画フ
 ros2 launch chair_bringup perception.launch.py source:=sim           # sim のカメラ（Gazebo は別に起動）
 ros2 launch chair_bringup perception.launch.py record:=sit_try1      # bags/sit_try1 に記録
 ros2 launch chair_bringup perception.launch.py calibration:=src/chair_bringup/config/innomaker_u20cam_640x480.yaml  # レンズ歪みを補正する（前カメラ Innomaker U20CAM-1080p-S1，640x480）
+ros2 launch chair_bringup perception.launch.py width:=1920 height:=1080 rotate:=90  # カメラを 90° 回して縦長に付けたとき（画像を時計回りに回す．docs/perception.md）
 
 # カメラのキャリブレーション（チェスボードを写して，内部パラメータと歪み係数を YAML に書く）
 python3 tools/calibrate_camera.py --source 0 --board 9x6 --square 0.024 --out my_camera.yaml
@@ -112,7 +118,7 @@ ros2 run chair_perception perception_replay bags/sit_try1 --params src/chair_per
 - 出力: `/perception/person_state`（behavior が使う。sim_person と同じ）、`/perception/detections`（人ごとの関節・
   距離・腰の高さ・速度）、`/perception/debug_image`（重ね描き）
 - カメラの取り付け位置・体格の仮定・しきい値は `src/chair_perception/config/perception.yaml`。
-  カメラの位置を変えたら、写る範囲を `python3 tools/camera_coverage.py --height 0.86 --pitch 20 --hfov 90` で確認する。
+  カメラの位置を変えたら、写る範囲を `python3 tools/camera_coverage.py --height 0.86 --pitch 20 --hfov 68` で確認する。
 - 歩行アクターで通し確認: `ros2 launch chair_gazebo gazebo.launch.py world:=arena_actor.sdf gui:=false` と
   `ros2 launch chair_bringup perception.launch.py source:=sim view:=true`
 - 設計: [docs/perception.md](docs/perception.md)

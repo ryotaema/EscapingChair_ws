@@ -6,9 +6,9 @@
 import os
 
 import xacro
-from ament_index_python.packages import get_package_share_directory
+from ament_index_python.packages import get_package_prefix, get_package_share_directory
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction
+from launch.actions import DeclareLaunchArgument, IncludeLaunchDescription, OpaqueFunction, SetEnvironmentVariable
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
@@ -22,7 +22,11 @@ def _setup(context):
     robot_description = xacro.process_file(os.path.join(
         get_package_share_directory("chair_description"), "urdf", "chair.urdf.xacro")).toxml()
 
+    # 人のメッシュを動かすプラグイン（arena_human.sdf）を Gazebo が見つけられるように
+    plugin_dirs = [os.path.join(get_package_prefix("chair_gazebo"), "lib"),
+                   os.environ.get("IGN_GAZEBO_SYSTEM_PLUGIN_PATH", "")]
     return [
+        SetEnvironmentVariable("IGN_GAZEBO_SYSTEM_PLUGIN_PATH", os.pathsep.join(d for d in plugin_dirs if d)),
         IncludeLaunchDescription(
             PythonLaunchDescriptionSource(os.path.join(
                 get_package_share_directory("ros_gz_sim"), "launch", "gz_sim.launch.py")),

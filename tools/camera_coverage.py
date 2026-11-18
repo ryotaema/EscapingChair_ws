@@ -3,7 +3,7 @@
 
 座ろうとする人の腰・肩・膝が画角に入るかを確認するためのもの。
   python3 tools/camera_coverage.py                       # URDF の仮置きの値
-  python3 tools/camera_coverage.py --height 1.1 --pitch 35 --hfov 103
+  python3 tools/camera_coverage.py --height 1.1 --pitch 30
 距離はカメラからの水平距離。椅子の座面の前端は base_link から +0.35 m、カメラは -0.07 m。
 """
 import argparse
@@ -27,7 +27,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--height", type=float, default=0.86, help="カメラの床からの高さ [m]")
     ap.add_argument("--pitch", type=float, default=20.0, help="下向きの角度 [deg]")
-    ap.add_argument("--hfov", type=float, default=90.0, help="水平画角 [deg]")
+    ap.add_argument("--hfov", type=float, default=68.0, help="水平画角 [deg]（前カメラを 640x480 で使うとき 68°）")
     ap.add_argument("--aspect", type=float, default=4 / 3, help="画像の幅 / 高さ")
     a = ap.parse_args()
 

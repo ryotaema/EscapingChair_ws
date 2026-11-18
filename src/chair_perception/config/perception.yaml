@@ -10,7 +10,7 @@ perception:
     camera_x: -0.07
     camera_z: 0.86
     camera_pitch_deg: 20.0
-    camera_hfov_deg: 90.0
+    camera_hfov_deg: 68.0    # 前カメラを 640x480 で使うとき（キャリブレーションの値）
     # レンズ歪み．camera_node に calibration_file を渡せば CameraInfo で届くので，ここは使わない．
     # CameraInfo が来ない入力（歪み係数がすべて 0 のとき）にだけ使う．値は小数で書く（0 ではなく 0.0）
     camera_distortion_model: plumb_bob

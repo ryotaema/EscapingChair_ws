@@ -5,6 +5,10 @@
 レンズ歪み：画像そのものは補正せず、関節の座標だけを補正する（undistort）．幾何の計算（ray など）は
 補正後の座標（歪みのないピンホールの画素）で行う．歪みのモデルは CameraInfo と同じで，
 plumb_bob / rational_polynomial（cv2 の標準モデル）と equidistant（魚眼，cv2.fisheye）に対応する．
+
+カメラを光軸のまわりに 90° 回して付ける（縦長に使う）ときは，画像を回して送る（rotate_image）．
+内部パラメータと歪み係数も回した画像に合わせて変える（rotate_intrinsics）ので，回す前の画像でとった
+キャリブレーションがそのまま使え，回したあとは「縦長のセンサーで roll なし」のカメラとして扱える．
 """
 from __future__ import annotations
 
@@ -154,6 +158,61 @@ def mount_rotation(pitch_rad: float, yaw_rad: float = 0.0) -> np.ndarray:
     cy, sy = math.cos(yaw_rad), math.sin(yaw_rad)
     rz = np.array([[cy, -sy, 0.0], [sy, cy, 0.0], [0.0, 0.0, 1.0]])
     return rz @ r
+
+
+# 画像を時計回りに回す角度 → cv2.rotate の指定
+ROTATIONS = {0: None, 90: cv2.ROTATE_90_CLOCKWISE, 180: cv2.ROTATE_180, 270: cv2.ROTATE_90_COUNTERCLOCKWISE}
+
+
+def normalize_rotation(deg) -> int:
+    """時計回りの角度（-90 は 270）．0 / 90 / 180 / 270 以外はエラー"""
+    r = int(round(float(deg))) % 360
+    if r not in ROTATIONS:
+        raise ValueError(f"画像を回す角度は 0 / 90 / 180 / 270（-90）のどれか: {deg}")
+    return r
+
+
+def rotate_image(img: np.ndarray, deg: int) -> np.ndarray:
+    """画像を時計回りに deg 回す"""
+    code = ROTATIONS[normalize_rotation(deg)]
+    return img if code is None else cv2.rotate(img, code)
+
+
+def rotate_pixels(pts, width: int, height: int, deg: int) -> np.ndarray:
+    """回す前の画像の画素 (N, 2) → 時計回りに deg 回した画像での画素（width, height は回す前）"""
+    pts = np.asarray(pts, float).reshape(-1, 2)
+    u, v = pts[:, 0], pts[:, 1]
+    r = normalize_rotation(deg)
+    if r == 90:
+        return np.column_stack([height - 1 - v, u])
+    if r == 180:
+        return np.column_stack([width - 1 - u, height - 1 - v])
+    if r == 270:
+        return np.column_stack([v, width - 1 - u])
+    return pts.copy()
+
+
+def rotate_intrinsics(width: int, height: int, k, distortion_model: str, d, deg: int):
+    """画像を時計回りに deg 回したときの (width, height, k, d)．k は CameraInfo.k（9 要素），d は CameraInfo.d．
+
+    焦点距離は縦横が入れ替わり，主点は rotate_pixels と同じく動く．歪みのうち半径方向の係数は回しても変わらず，
+    接線方向の p1, p2（plumb_bob / rational_polynomial の 3, 4 番目）だけが入れ替わる．"""
+    r = normalize_rotation(deg)
+    fx, fy, cx, cy = k[0], k[4], k[2], k[5]
+    d = [float(x) for x in d]
+    tangential = distortion_model != FISHEYE and len(d) >= 4
+    if tangential and len(d) > 8:
+        raise ValueError(f"歪み係数が {len(d)} 個（thin prism など）のときは回せない")
+    p1, p2 = (d[2], d[3]) if tangential else (0.0, 0.0)
+    if r == 90:
+        width, height, fx, fy, cx, cy, p1, p2 = height, width, fy, fx, height - 1 - cy, cx, p2, -p1
+    elif r == 180:
+        cx, cy, p1, p2 = width - 1 - cx, height - 1 - cy, -p1, -p2
+    elif r == 270:
+        width, height, fx, fy, cx, cy, p1, p2 = height, width, fy, fx, cy, width - 1 - cx, -p2, p1
+    if tangential:
+        d[2], d[3] = p1, p2
+    return width, height, [fx, 0.0, cx, 0.0, fy, cy, 0.0, 0.0, 1.0], d
 
 
 @dataclass

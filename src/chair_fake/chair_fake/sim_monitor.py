@@ -4,9 +4,9 @@
       ground_truth/odom・person/odom（真値の距離）
 出力  out（JSON）：試行ごとの記録と集計
 
-試行の数え方（腰を下ろし始めた時点で，椅子が WATCH か WARY にいて，射出前のものだけ数える＝「準備できていた」試行）
+試行の数え方（腰を下ろし始めた時点で，椅子が SEARCH・WATCH・WARY・RETURN にいて，射出前のものだけ数える）
   sit          : 本当に座ろうとした．逃げて尻もちさせたら成功（fell），座られたら失敗（seated）
-  feint_crouch : しゃがみかけて立ち上がった．その間に ESCAPE したら空振り
+  feint_crouch : しゃがみかけて立ち上がった．その間に ESCAPE したら空振り，射出したら座布団の無駄
   feint_stop   : 前で立ち止まっただけ．その間に ESCAPE したら空振り
 """
 import json
@@ -21,7 +21,8 @@ from nav_msgs.msg import Odometry
 from rclpy.node import Node
 from std_msgs.msg import String
 
-READY_STATES = ("WATCH", "WARY")
+# 射出前で AUTO の待ちの状態．SEARCH（人を見失っている）も含める（近くで見失うのは認識の失敗）
+READY_STATES = ("SEARCH", "WATCH", "WARY", "RETURN")
 NEAR_M = 0.8  # 近距離の認識の指標を取る範囲（base_link から人まで）
 
 
@@ -74,12 +75,12 @@ class SimMonitor(Node):
         if self.open is not None:
             self._close("interrupted", t)
         self.open = {"kind": kind, "t0": t, "ready": self.state in READY_STATES and not self.ejected,
-                     "state_at_start": self.state, "sit_sign_t": None, "escape_t": None}
+                     "state_at_start": self.state, "sit_sign_t": None, "escape_t": None, "eject_t": None}
 
     def _close(self, outcome: str, t: float) -> None:
         o, self.open = self.open, None
         o["outcome"], o["t1"] = outcome, t
-        for k in ("sit_sign_t", "escape_t"):
+        for k in ("sit_sign_t", "escape_t", "eject_t"):
             o[k.replace("_t", "_after_s")] = None if o[k] is None else o[k] - o["t0"]
         self.trials.append(o)
 
@@ -88,6 +89,8 @@ class SimMonitor(Node):
             self.escapes += 1
             if self.open is not None and self.open["escape_t"] is None:
                 self.open["escape_t"] = self._now()
+        if msg.ejected and not self.ejected and self.open is not None and self.open["eject_t"] is None:
+            self.open["eject_t"] = self._now()
         self.state, self.ejected = msg.state, msg.ejected
 
     def _on_person(self, msg: PersonState) -> None:
@@ -155,6 +158,9 @@ def summarize(trials: list[dict]) -> dict:
         "feint_trials": {k: sum(t["kind"] == k for t in feints) for k in ("feint_crouch", "feint_stop")},
         "feint_escapes": {k: sum(t["kind"] == k and t["escape_t"] is not None for t in feints)
                           for k in ("feint_crouch", "feint_stop")},
+        "feint_ejects": {k: sum(t["kind"] == k and t.get("eject_t") is not None for t in feints)
+                         for k in ("feint_crouch", "feint_stop")},
+        "sit_ejects": sum(t.get("eject_t") is not None for t in sits),
     }
 
 

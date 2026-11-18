@@ -232,3 +232,74 @@ def test_detector_model_misses_hips_when_close():
     hips_far = np.mean([far(CAM, joints_3d(3.0, 0.0, math.pi), True)[1][[11, 12]] > 0 for _ in range(400)])
     assert 0.35 < hips_near < 0.55   # crop_test の RTMO-s（胴 0.2 で 45%）
     assert hips_far > 0.9
+
+
+# ---------- カメラを 90° 回して付けたとき（画像と CameraInfo を回す） ----------
+from chair_perception.core.camera import (normalize_rotation, rotate_image,  # noqa: E402
+                                          rotate_intrinsics, rotate_pixels)
+
+# 前カメラ 640x480 のキャリブレーション（innomaker_u20cam_640x480.yaml）に近い値．接線方向も 0 でなくする
+K_RAW = [497.0, 0.0, 322.5, 0.0, 498.5, 236.0, 0.0, 0.0, 1.0]
+D_RAW = {"plumb_bob": [-0.42, 0.21, 0.0021, -0.0013, -0.05],
+         "rational_polynomial": [-0.4, 0.2, 0.002, -0.001, -0.05, 0.01, 0.02, -0.03],
+         "equidistant": [-0.05, 0.01, -0.002, 0.0005]}
+
+
+def _optical_rotation(deg):
+    """画像を時計回りに deg 回したときの，回したあとの光学座標 = R @ 回す前の光学座標"""
+    c, s = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}[deg]
+    # 時計回り 90°：右 → 下，下 → 左．x' = -y, y' = x
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], float)
+
+
+@pytest.mark.parametrize("model", list(D_RAW))
+@pytest.mark.parametrize("deg", [0, 90, 180, 270])
+def test_rotated_camera_info_matches_rotated_pixels(model, deg):
+    """回す前の画像に写した点を rotate_pixels で回したもの = 回した CameraInfo で写したもの"""
+    import cv2
+    rng = np.random.default_rng(0)
+    pts = np.column_stack([rng.uniform(-0.6, 0.6, 50), rng.uniform(-0.45, 0.45, 50), np.ones(50)])
+    w, h = 640, 480
+
+    def proj(k, d, p):
+        km, z = np.array(k).reshape(3, 3), np.zeros(3)
+        if model == "equidistant":
+            out, _ = cv2.fisheye.projectPoints(p.reshape(-1, 1, 3), z, z, km, np.array(d))
+        else:
+            out, _ = cv2.projectPoints(p.reshape(-1, 1, 3), z, z, km, np.array(d))
+        return out.reshape(-1, 2)
+
+    raw = proj(K_RAW, D_RAW[model], pts)
+    w2, h2, k2, d2 = rotate_intrinsics(w, h, K_RAW, model, D_RAW[model], deg)
+    assert (w2, h2) == ((h, w) if deg in (90, 270) else (w, h))
+    rotated = proj(k2, d2, pts @ _optical_rotation(deg).T)
+    assert np.allclose(rotate_pixels(raw, w, h, deg), rotated, atol=1e-6)
+
+
+@pytest.mark.parametrize("deg", [0, 90, 180, 270])
+def test_rotate_image_matches_rotate_pixels(deg):
+    img = np.zeros((48, 64, 3), np.uint8)
+    img[5, 7] = 255  # (u, v) = (7, 5)
+    out = rotate_image(img, deg)
+    v, u = np.argwhere(out[:, :, 0] == 255)[0]
+    assert np.allclose(rotate_pixels([[7, 5]], 64, 48, deg), [[u, v]])
+
+
+def test_normalize_rotation():
+    assert normalize_rotation(-90) == 270 and normalize_rotation("90") == 90 and normalize_rotation(360) == 0
+    with pytest.raises(ValueError):
+        normalize_rotation(45)
+
+
+def test_portrait_camera_measures_like_landscape():
+    """縦長に付けて画像を回したカメラでも，回した CameraInfo を使えば距離と腰の高さが同じに出る"""
+    w, h, k, d = rotate_intrinsics(640, 480, [400.0, 0, 319.5, 0, 400.0, 239.5, 0, 0, 1], "plumb_bob", [0.0] * 5, 90)
+    cam = CameraModel.from_k(w, h, k, [-0.07, 0.0, 0.86], math.radians(20))
+    assert (cam.width, cam.height) == (480, 640)
+    # 回した画像の上下方向は元の横方向なので，縦の画角が広い
+    assert 2 * math.atan(h / 2 / cam.fy) > 2 * math.atan(w / 2 / cam.fx)
+    for x, hip, facing in [(1.5, 0.9, True), (0.45, 0.45, False)]:
+        kp, sc = observe(cam, joints_3d(x, 0.0, math.pi if facing else 0.0, hip), facing)
+        m = measure(kp, sc, cam, PerceptionParams())
+        assert m.distance_m == pytest.approx(x, abs=0.05)
+        assert m.hip_height_m == pytest.approx(hip, abs=0.05)

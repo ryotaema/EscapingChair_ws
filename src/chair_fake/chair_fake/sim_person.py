@@ -100,7 +100,7 @@ class SimPerson(Node):
         weights = p("action_weights", [4.0, 2.0, 2.0, 1.0]).value  # sit, feint_stop, feint_crouch, pass_by
         self.actions = list(zip(["sit", "feint_stop", "feint_crouch", "pass_by"], weights))
         # 疑似認識
-        self.fov = math.radians(p("camera_hfov_deg", 90.0).value)
+        self.fov = math.radians(p("camera_hfov_deg", 68.0).value)  # 前カメラを 640x480 で使うとき
         self.max_range = p("max_range_m", 6.0).value
         self.dropout = p("dropout_prob", 0.03).value
         self.dist_noise = p("distance_noise", 0.05).value  # 相対誤差の標準偏差
@@ -345,7 +345,9 @@ class SimPerson(Node):
         msg.distance_m = dist * (1.0 + self.rng.gauss(0.0, self.dist_noise)) if detected else math.nan
         msg.confidence = 0.9 if detected else 0.0
         if detected:
-            if self.phase == Phase.CROUCH and self.hip < -0.05:
+            # 認識（classify.py）と同じく，腰が下がっている間だけ座る兆候とする（しゃがみかけて止まれば消える）
+            descending = self.hip_to < self.hip - 1e-3
+            if descending and self.hip < -0.05:
                 msg.intent = PersonState.INTENT_SIT_SIGN
             elif self._approach_rate < -0.15:
                 msg.intent = PersonState.INTENT_APPROACH

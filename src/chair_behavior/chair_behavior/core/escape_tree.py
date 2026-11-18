@@ -36,7 +36,11 @@ class DriveAway(py_trees.behaviour.Behaviour):
 
 
 class EjectCushion(py_trees.behaviour.Behaviour):
-    """座布団を 1 回だけ射出する。射出済みフラグは指令した時点で立てる（結果によらず二重射出しない）。"""
+    """座布団を 1 回だけ射出する。射出済みフラグは指令した時点で立てる（結果によらず二重射出しない）。
+
+    座布団は人がけがをしないためのものなので，既定では逃走と同時に出す．
+    eject_confirm_s > 0 なら，逃走開始からその時間たっても座る兆候（または尻もち・着座）が続くときだけ射出する．
+    """
 
     def __init__(self, ctx: "ChairContext", name: str = "EjectCushion"):
         super().__init__(name)
@@ -55,8 +59,12 @@ class EjectCushion(py_trees.behaviour.Behaviour):
             if self.ctx.ejected:
                 self.feedback_message = "射出済みのためスキップ"
                 return Status.SUCCESS
-            if elapsed < p.eject_delay_s:
+            if elapsed < max(p.eject_delay_s, p.eject_confirm_s):
                 return Status.RUNNING
+            # しゃがみかけて止める（フェイント）なら，この頃には腰が止まって座る兆候が消えている
+            if p.eject_confirm_s > 0.0 and not ({"sit_sign", "on_floor", "seated"} & self.ctx.events):
+                self.feedback_message = "座る兆候が続かないので射出しない"
+                return Status.SUCCESS
             self.ctx.ejected = True
             self._handle = self.ctx.actuators.eject()
         if not self._handle.done():

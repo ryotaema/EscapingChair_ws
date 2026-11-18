@@ -65,6 +65,17 @@ front_camera/image_raw ─▶ 姿勢推定（RTMO-s）─▶ 1 人ずつ距離�
 - **歪み係数の入れ方**：`tools/calibrate_camera.py` → YAML → `perception.launch.py calibration:=<YAML>`．前カメラ（Innomaker U20CAM-1080P-S1，640x480）の結果は `src/chair_bringup/config/innomaker_u20cam_640x480.yaml`．camera_node が CameraInfo に載せ，認識ノードが使う．CameraInfo が来ない入力では `perception.yaml` の `camera_d` を使う．
 - `perception/detections` には `distortion_model` と `camera_d` が入る．`perception_replay` も補正して判定し直す．
 
+## カメラを縦長に付ける
+
+- 縦の画角を広げるため，カメラを光軸のまわりに 90° 回して付けることがある．camera_node が画像を回して送る（`perception.launch.py rotate:=90`．時計回り．`-90`，`180` も使える）．
+  - 向きは，回したあとの画像で人の頭が上に来るほうを選ぶ．台座をケースの左右どちらの面に付けたかで変わる．
+- CameraInfo（大きさ・内部パラメータ・歪み係数）も回した画像に合わせて変える（`core/camera.py` の `rotate_intrinsics`）．
+  - 焦点距離の縦横が入れ替わり，主点が動き，歪みの接線方向の係数 p1，p2 が入れ替わる．半径方向の係数は変わらない．
+  - なので，**キャリブレーションは回す前の画像でとる**．カメラが出す画像のままなので，`tools/calibrate_camera.py --source 0` でよい．
+- 回したあとは「縦長のセンサーで，左右の傾き（roll）なし」のカメラとして，ほかと同じに扱う．
+- `width`，`height`，`hfov` は回す前の値（カメラが出す画像）．1920x1080 で使うときは `width:=1920 height:=1080` と，その解像度でとったキャリブレーションを渡す．
+  縦横比の違う解像度（4:3 と 16:9）では，キャリブレーションを拡大縮小しても合わない．camera_node は警告を出す．
+
 ## sim での通し試験（疑似関節）
 
 `ros2 launch chair_bringup sim.launch.py perception:=synthetic`（`view:=true` で骨格を表示）．

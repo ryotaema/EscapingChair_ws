@@ -10,7 +10,9 @@
        ├─ WARY     警戒（逃げる準備。射出はしない）
        ├─ ESCAPE   逃走＋射出（中身は BT）
        ├─ OBSERVE  座れたかの確認
-       └─ COOLDOWN 煽り後のクールダウン
+       ├─ OCCUPIED 座られている（動かない）
+       ├─ COOLDOWN 煽り後のクールダウン
+       └─ RETURN   逃げた分だけ前進して元の位置に戻る（人が近づけば WARY へ）
 """
 from __future__ import annotations
 
@@ -38,6 +40,9 @@ class ChairContext:
     # 走行指令の出力。毎 tick 0 に戻してから状態が書き込む（書かなければ停止）
     cmd_linear: float = 0.0
     cmd_angular: float = 0.0
+    dt: float = 0.0
+    # AUTO に入った位置からの前後のずれ [m]（走行指令の積算．前が正）
+    offset_m: float = 0.0
 
 
 class ManualState(State[ChairContext]):
@@ -66,6 +71,20 @@ class EscapeState(State[ChairContext]):
             self.tree.stop(Status.INVALID)
 
 
+class ReturnState(State[ChairContext]):
+    """offset_m が 0 になるまで return_speed_mps で走る（逃げたのが後ろなら前進）。"""
+
+    def on_update(self, ctx):
+        remaining = -ctx.offset_m
+        if abs(remaining) < 0.01:
+            return "return_done"
+        speed = ctx.params.return_speed_mps
+        if ctx.dt > 0.0:
+            speed = min(speed, abs(remaining) / ctx.dt)  # 行き過ぎない
+        ctx.cmd_linear = speed if remaining > 0 else -speed
+        return None
+
+
 def build_states() -> list[State[ChairContext]]:
     S = State
     return [
@@ -78,7 +97,9 @@ def build_states() -> list[State[ChairContext]]:
         S("WARY", "AUTO"),
         EscapeState("ESCAPE", "AUTO"),
         S("OBSERVE", "AUTO"),
+        S("OCCUPIED", "AUTO"),
         S("COOLDOWN", "AUTO"),
+        ReturnState("RETURN", "AUTO"),
     ]
 
 
@@ -91,6 +112,17 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
     def safe(c: ChairContext) -> bool:
         return not ({"estop", "safety_lost", "safety_unknown"} & c.events)
 
+    def can_return(c: ChairContext) -> bool:
+        # 人が近い・座っている・床にいるときは前に出ない
+        return (p.return_home and abs(c.offset_m) > p.return_min_m
+                and not ({"near", "seated", "on_floor"} & c.events))
+
+    def detected(c: ChairContext) -> bool:
+        return "person_detected" in c.events
+
+    def vacant(c: ChairContext) -> bool:
+        return "seated" not in c.events
+
     return [
         # ---- 全状態共通（親に書くと子孫すべてに効く。上ほど優先） ----
         T("ROOT", "EMERGENCY", event="estop", name="estop"),
@@ -101,8 +133,14 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
         T("AUTO", "MANUAL", event="cmd_manual", name="stop_auto"),
         # ---- AUTO 内 ----
         T("SEARCH", "WATCH", event="person_detected", name="found"),
+        T("SEARCH", "RETURN", after=p.return_wait_s, guard=can_return, name="return"),
         T("WATCH", "SEARCH", event="person_lost", name="lost"),
+        T("WATCH", "OCCUPIED", event="seated", name="sit_success"),  # 気づかないうちに座られた
+        # WARY を待たずに逃げる（追いかけてきた人は WATCH に入って watch_min_s たつ前に座ることがある）
+        T("WATCH", "ESCAPE", event="sit_sign", guard=lambda c: can_escape(c) and "near" in c.events, name="sit_sign"),
         T("WATCH", "WARY", event="near", after=p.watch_min_s, name="approach"),
+        T("WATCH", "RETURN", after=p.return_wait_s, guard=can_return, name="return"),
+        T("WARY", "OCCUPIED", event="seated", name="sit_success"),
         T("WARY", "ESCAPE", event="sit_sign", guard=can_escape, name="sit_sign"),
         T("WARY", "WATCH", event="sit_sign", name="no_cushion"),  # 未装填なら逃げずに座らせる
         T("WARY", "WATCH", event="far", name="feint"),
@@ -110,11 +148,16 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
         T("ESCAPE", "OBSERVE", event="escape_done", name="escaped"),
         T("ESCAPE", "COOLDOWN", event="escape_failed", name="escape_failed"),
         T("OBSERVE", "COOLDOWN", event="on_floor", name="sit_failed"),
-        T("OBSERVE", "COOLDOWN", event="seated", name="sit_success"),
+        T("OBSERVE", "OCCUPIED", event="seated", name="sit_success"),
         T("OBSERVE", "COOLDOWN", after=p.observe_timeout_s, name="observe_timeout"),
-        T("COOLDOWN", "WATCH", after=p.cooldown_s,
-          guard=lambda c: "person_detected" in c.events, name="cooldown_done"),
+        T("OCCUPIED", "COOLDOWN", after=p.occupied_clear_s, guard=vacant, name="vacated"),
+        T("COOLDOWN", "RETURN", after=p.cooldown_s, guard=can_return, name="return"),
+        T("COOLDOWN", "WATCH", after=p.cooldown_s, guard=detected, name="cooldown_done"),
         T("COOLDOWN", "SEARCH", after=p.cooldown_s, name="cooldown_done"),
+        T("RETURN", "OCCUPIED", event="seated", name="sit_success"),
+        T("RETURN", "WARY", event="near", name="return_abort"),
+        T("RETURN", "WATCH", event="return_done", guard=detected, name="returned"),
+        T("RETURN", "SEARCH", event="return_done", name="returned"),
     ]
 
 
@@ -160,6 +203,7 @@ class ChairBehavior:
 
     def step(self, now: float) -> StepResult:
         ctx = self.ctx
+        ctx.dt = now - ctx.now if ctx.now > 0.0 else 0.0
         ctx.now = now
         ctx.cmd_linear = ctx.cmd_angular = 0.0
         lin, ang, stamp = self._manual
@@ -181,6 +225,10 @@ class ChairBehavior:
         record = self.fsm.step(ctx, events, now)
         if self.fsm.is_active("AUTO"):
             self._autostart_pending = False
+            ctx.offset_m += ctx.cmd_linear * ctx.dt  # この指令は次の dt のあいだ効く（近似）
+        elif ctx.cmd_linear != 0.0 or ctx.cmd_angular != 0.0:
+            # 手動で動かしたら，そこを元の位置にする（再装填のために MANUAL を通るだけなら覚えておく）
+            ctx.offset_m = 0.0
         kind = self._taunts.update(record, self.fsm.leaf, now)
         if kind is not None:
             ctx.actuators.taunt(kind, self.fsm.leaf)

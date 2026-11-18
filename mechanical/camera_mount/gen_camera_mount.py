@@ -7,7 +7,8 @@
 
 部品（すべて PLA，サポートなし）
   front_shell : 表（レンズ側）．基板の前を覆う．レンズの台の胴が通る穴，下の面にケーブルの出口．角の M3 ねじの頭が沈む
-  back_shell  : 裏．基板をはめるくぼみと，裏の部品の空間．角の M3 ナット，台座の M3 ナット（横から差す）
+  back_shell  : 裏．基板をはめるくぼみと，裏の部品の空間．上の面に裏のコネクタとケーブルの切り欠き．角の M3 ナット，台座の M3 ナット（裏の面から差す．下の面と左右の面にあり，
+                縦長に使うときはケースごと 90° 回して横の面に台座を付ける）
   base        : 台座．1/4-20 のねじ込みインサート（PATIKIL，外径 10.5，頭 11.5，長さ 20）を下から入れる
                 → 三脚にのせる．ケースとは M3 2 本で留めるので外せる．上の面にケーブルを後ろへ逃がす溝
   insert_test : インサートの下穴の試し（8.8 / 9.2 / 9.6 / 10.0 mm）．台座の前に刷って，硬さを決める
@@ -17,7 +18,8 @@
 
 カメラの寸法の出どころ: 公式の取扱説明書（github.com/INNO-MAKER/U20CAM-1080P-S1，v1.1）に
 「基板 32x32 mm，取り付け穴 4 つ・径 2.2 mm，レンズの台のねじの間隔 18 mm」．同じ説明書の写真で，
-ケーブルのコネクタは基板の表（レンズ側）の下の端にあり，差し込み口が下を向く．ほかは仮の値（★）．
+ケーブルのコネクタは基板の表（レンズ側）の下の端にある，と読んだが，実物では裏にあった（写真で確かめた）．
+裏のコネクタの寸法は測った値．ほかは仮の値（★）．
 印刷の前に実物を測って，下の Cam の値を直す（README.md の「測るところ」）．
 """
 from __future__ import annotations
@@ -50,8 +52,12 @@ class Cam:
     lens_x: float = 0.0            # ★ レンズの中心の，基板の中心からのずれ（右が +）
     lens_z: float = 0.0            # ★ 同じく（上が +）
     back_parts: float = 3.0        # ★ 裏の部品のいちばん高いもの
-    conn_x: float = 0.0            # ★ コネクタの中心の，基板の中心からのずれ（右が +）
-    conn_w: float = 8.0            # ★ 差したプラグの横幅＋すき間（表の下の面の出口の幅）
+    conn_x: float = 0.0            # 表の下の面の出口の位置（コネクタが裏にあったので今は使わない．開いていても困らない）
+    conn_w: float = 8.0            # 同じく幅
+    # 裏のコネクタ（4 ピン，横から差す．ノギスで測った値．基板をレンズの台の耳が横になる向きにして，コネクタを上の辺に置く）
+    bconn_x: float = 6.8           # コネクタの中心の，基板の中心からのずれ（表から見て右が +．16 − 角から 5.2 − 長さ / 2）
+    bconn_len: float = 8.0         # コネクタの白い部分の，辺に沿った長さ
+    bconn_in: float = 5.0          # 基板の上の端から，コネクタの内側の端まで
     cable_w: float = 4.5           # ★ ケーブルの太さ＋すき間（台座の溝の幅と深さ）
 
 
@@ -61,7 +67,9 @@ class Fit:
     gap: float = 0.3               # 基板のまわりのすき間
     squeeze: float = 0.1           # 基板を表裏で挟むつぶし代
     wall: float = 2.0              # 表・裏の板の厚さ
-    corner_r: float = 3.0          # 外の角の丸み
+    corner_r: float = 3.0          # 外の角の丸み（正面から見た四隅）
+    front_round: float = 1.5       # 表の面のまわりの縁の丸み（刷るとき下になるので，床の近くは 45° の面取りにする）
+    notch_round: float = 1.0       # 裏のケーブルの切り欠きの縁の丸み
     m3_hole: float = 3.4           # M3 の通し穴
     m3_head_d: float = 6.4         # M3 の頭の沈め穴（なべ・キャップどちらも入る）
     m3_head_t: float = 3.0         # キャップボルトの頭（3.0）が面一．なべ（2.4 前後）は少し沈む
@@ -124,6 +132,9 @@ def derive(cam: Cam, fit: Fit) -> Derived:
     base_y0, base_y1 = min(y_front, insert_y - half), max(y_back, insert_y + half)
     base_screw_y = (y_pocket + y_back) / 2 + 0.5
     base_nut_z = -H + 1.5
+    if cam.bconn_x + cam.bconn_len / 2 + 1.5 > cam.pcb / 2 - cam.corner_free or \
+            cam.bconn_x - cam.bconn_len / 2 - 1.5 < -(cam.pcb / 2 - cam.corner_free):
+        raise SystemExit("裏のコネクタの切り欠きが，角の柱にかかる")
     if fit.base_plate + 1.5 + fit.nut_t > fit.base_screw:
         raise SystemExit(f"台座のねじ {fit.base_screw} mm は短い（{fit.base_plate + 1.5 + fit.nut_t:.1f} 以上）")
     if -H + fit.base_screw - fit.base_plate > -a - 0.4:
@@ -207,6 +218,32 @@ def rrect(g, axis, half_u, half_v, r, t0, t1, center2=(0.0, 0.0)):
     return _extrude(d2, t, t0, t1)
 
 
+def rrect2d(g, axis, half_u, half_v, r, center2=(0.0, 0.0)):
+    """角の丸い長方形の，断面の中での距離（押し出さない）"""
+    _, u, v = _axes(g, axis)
+    qu = np.abs(u - center2[0]) - (half_u - r)
+    qv = np.abs(v - center2[1]) - (half_v - r)
+    return np.sqrt(np.maximum(qu, 0) ** 2 + np.maximum(qv, 0) ** 2) + np.minimum(np.maximum(qu, qv), 0) - r
+
+
+def round_profile(s, w, r, printable=False):
+    """2 つの面（外向きの距離 s と w，どちらも 0 が面）が交わる縁を半径 r で丸めた形．
+    printable: w の面を下にして刷るとき，床の近くの丸み（ほぼ水平に張り出す）を 45° の面取りにする．
+    丸みの 45° の点で接するので，段はできない"""
+    rounded = np.sqrt(np.maximum(s + r, 0) ** 2 + np.maximum(w + r, 0) ** 2) + np.minimum(np.maximum(s + r, w + r), 0) - r
+    if not printable:
+        return rounded
+    k = r * (1 - 1 / math.sqrt(2))                      # 45° の点は (-k, -k)
+    cham = (s + w + 2 * k) / math.sqrt(2)
+    return np.minimum(rounded, np.maximum(np.maximum(s, w), np.maximum(cham, -k - w)))
+
+
+def edge_cutter(s, w, along, r, printable=False):
+    """縁を丸めるために削る部分（縁の内側の r 角の範囲で，丸めた形の外）．s, w は残る側の 2 つの面から外へ向かう距離．
+    along は縁に沿った範囲（_slab）"""
+    return np.maximum(np.maximum(np.maximum(s, w), -round_profile(s, w, r, printable)), along)
+
+
 def U(*ds):
     out = ds[0]
     for d in ds[1:]:
@@ -241,7 +278,9 @@ def corner_holes(g, d, fit, y0, y1):
 
 def front_shell(cam: Cam, fit: Fit, d: Derived, res: float):
     g = G((-d.H, d.y_front, -d.H), (d.H, 0, d.H), res)
-    body = rrect(g, "y", d.H, d.H, fit.corner_r, d.y_front, 0)
+    # 表の面のまわりの縁を丸める（表の面は刷るとき下になる）．裏の部品と合わせる面（Y=0）は丸めない
+    body = np.maximum(round_profile(rrect2d(g, "y", d.H, d.H, fit.corner_r), d.y_front - g.y, fit.front_round,
+                                    printable=True), g.y)
     cav = S(box(g, (-d.a, -d.front_cav, -d.a), (d.a, 1, d.a)), corner_posts(g, cam, d, -d.front_cav - 1, 1))
     lx, lz = cam.lens_x, cam.lens_z
     # レンズの台の耳（基板の面の近くだけ）
@@ -265,17 +304,39 @@ def back_shell(cam: Cam, fit: Fit, d: Derived, res: float):
     pocket = box(g, (-d.a, -1, -d.a), (d.a, d.y_pocket, d.a))
     cav = S(box(g, (-d.a, d.y_pocket - 0.01, -d.a), (d.a, d.y_back - fit.wall, d.a)),
             corner_posts(g, cam, d, d.y_pocket - 1, d.y_back))
+    # 裏のコネクタの切り欠き：裏の板を抜き，上の面まで開ける．プラグを差してから基板を落とし込み，ケーブルは上か後ろへ出す
+    m = 1.5
+    x0, x1 = cam.bconn_x - cam.bconn_len / 2 - m, cam.bconn_x + cam.bconn_len / 2 + m
+    z_in = cam.pcb / 2 - cam.bconn_in - m
+    conn = U(box(g, (x0, d.y_pocket - 0.01, z_in), (x1, d.y_back + 1, d.H + 1)),   # 基板の上（裏の板）
+             box(g, (x0, -1, d.a - 0.01), (x1, d.y_back + 1, d.H + 1)))           # 基板の端より外（プラグとケーブル）
+    # 切り欠きの縁を丸める（ケーブルが当たるところ）．裏の面は刷るとき下になるので，床の近くは 45° にする
+    r = fit.notch_round
+    wb = g.y - d.y_back                                     # 裏の面から外へ
+    conn = U(conn,
+             edge_cutter(g.x - x0, wb, _slab(g.z, z_in, d.H + 1), r, True),          # 裏の面の左の縁
+             edge_cutter(x1 - g.x, wb, _slab(g.z, z_in, d.H + 1), r, True),          # 裏の面の右の縁
+             edge_cutter(g.z - z_in, wb, _slab(g.x, x0, x1), r, True),               # 裏の面の下の縁（ケーブルが後ろへ曲がる）
+             edge_cutter(g.x - x0, g.z - d.H, _slab(g.y, -1, d.y_back + 1), r),      # 上の面の左の縁
+             edge_cutter(x1 - g.x, g.z - d.H, _slab(g.y, -1, d.y_back + 1), r))      # 上の面の右の縁
     nuts = U(*[hexp(g, "y", (sx * d.c, sz * d.c), fit.nut_af, d.y_back - d.nut_depth, d.y_back + 1)
                for sx in (-1, 1) for sz in (-1, 1)])
-    # 台座のねじ（下から上へ）とナット（裏の面から差し込む）
+    # 台座のねじとナット（裏の面から差し込む）．下の面（横長）と，左右の面（ケースごと 90° 回して縦長）に同じものを作る
     bs = []
+    n0, n1 = d.base_nut_z, d.base_nut_z + fit.nut_t + 0.3       # 下の面から測ったナットの位置（負）
     for sx in (-1, 1):
         x = sx * fit.base_screw_x
         bs.append(cyl(g, "z", (x, d.base_screw_y), fit.m3_hole / 2, -d.H - 1, -d.a - 0.5))
-        z0, z1 = d.base_nut_z, d.base_nut_z + fit.nut_t + 0.3
-        bs.append(hexp(g, "z", (x, d.base_screw_y), fit.nut_af, z0, z1, rot_deg=0.0))
-        bs.append(box(g, (x - fit.nut_af / 2, d.base_screw_y, z0), (x + fit.nut_af / 2, d.y_back + 1, z1)))
-    return g, S(body, pocket, cav, nuts, corner_holes(g, d, fit, 0, d.y_back), *bs)
+        bs.append(hexp(g, "z", (x, d.base_screw_y), fit.nut_af, n0, n1, rot_deg=0.0))
+        bs.append(box(g, (x - fit.nut_af / 2, d.base_screw_y, n0), (x + fit.nut_af / 2, d.y_back + 1, n1)))
+        for side in (-1, 1):  # 左右の面．ねじは横から入る
+            z = sx * fit.base_screw_x
+            x0, x1 = sorted([side * -n1, side * -n0])
+            bs.append(cyl(g, "x", (d.base_screw_y, z), fit.m3_hole / 2,
+                          *sorted([side * (d.H + 1), side * (d.a + 0.5)])))
+            bs.append(hexp(g, "x", (d.base_screw_y, z), fit.nut_af, x0, x1, rot_deg=90.0))
+            bs.append(box(g, (x0, d.base_screw_y, z - fit.nut_af / 2), (x1, d.y_back + 1, z + fit.nut_af / 2)))
+    return g, S(body, pocket, cav, conn, nuts, corner_holes(g, d, fit, 0, d.y_back), *bs)
 
 
 def base(cam: Cam, fit: Fit, d: Derived, res: float):

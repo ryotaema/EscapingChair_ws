@@ -8,6 +8,8 @@
   ros2 launch chair_bringup perception.launch.py calibration:=src/chair_bringup/config/innomaker_u20cam_640x480.yaml  # 歪み補正（前カメラ Innomaker U20CAM-1080p-S1．ワークスペースの直下から）
   ros2 launch chair_bringup perception.launch.py camera_controls:="auto_exposure=1,exposure_time_absolute=100,gain=30"
                                                                          # 露光を手動 10 ms に（項目は v4l2_controls で見る）
+  ros2 launch chair_bringup perception.launch.py width:=1920 height:=1080 rotate:=90
+                                                                         # カメラを 90° 回して縦長に付けたとき（画像を時計回りに回す）
 
 画像（約 0.9 MB）を 30 fps で渡すため，Fast DDS の共有メモリを 16 MB にする設定（config/fastdds_shm.xml）を
 起動するプロセスに渡す．dds_profile:=none で既定に戻せる．理由は docs/dds_image_transport.md．
@@ -54,6 +56,8 @@ def _setup(context):
     if not sim:
         actions.append(Node(package="chair_perception", executable="camera_node", name="camera",
                             parameters=[{"source": cfg["source"], "camera_hfov_deg": float(cfg["hfov"]),
+                                         "width": int(cfg["width"]), "height": int(cfg["height"]),
+                                         "rotate": int(cfg["rotate"]),
                                          "calibration_file": cfg["calibration"],
                                          "camera_controls": cfg["camera_controls"]}],
                             output="screen"))
@@ -72,7 +76,13 @@ def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("source", default_value="0",
                               description="Webカメラ番号 / デバイス / 動画ファイル / 画像フォルダ / sim"),
-        DeclareLaunchArgument("hfov", default_value="90.0", description="カメラの水平画角 [deg]（CameraInfo 用）"),
+        DeclareLaunchArgument("hfov", default_value="68.0",
+                              description="カメラの水平画角 [deg]（回す前．calibration が無いときの CameraInfo 用．前カメラの 640x480 は 68°）"),
+        DeclareLaunchArgument("width", default_value="640", description="Webカメラから取る画像の幅（回す前）"),
+        DeclareLaunchArgument("height", default_value="480", description="Webカメラから取る画像の高さ（回す前）"),
+        DeclareLaunchArgument("rotate", default_value="0",
+                              description="画像を時計回りに回す角度（0 / 90 / 180 / -90）．カメラを縦長に付けたとき用．"
+                                          "人の頭が上に来る向きを選ぶ"),
         DeclareLaunchArgument("calibration", default_value="",
                               description="tools/calibrate_camera.py が出す YAML（空なら hfov から作り、歪みなし）"),
         DeclareLaunchArgument("model", default_value="", description="空なら perception.yaml の値"),

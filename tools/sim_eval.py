@@ -29,14 +29,16 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 DEFAULT_CONFIGS = {
-    # 仮置き（URDF）：背もたれの上，0.86 m，20° 下向き，水平 90°
-    "now_rtmo_s": "camera_z=0.86,camera_pitch=20,camera_hfov=90,detector=rtmo_s",
-    "now_topdown_m": "camera_z=0.86,camera_pitch=20,camera_hfov=90,detector=topdown_m",
-    # 案：1.1 m，30° 下向き，水平 103°（camera_coverage.py で座る途中の肩・腰・膝が 0.2 m まで写る）
-    "tall_rtmo_s": "camera_z=1.1,camera_pitch=30,camera_hfov=103,detector=rtmo_s",
-    "tall_topdown_m": "camera_z=1.1,camera_pitch=30,camera_hfov=103,detector=topdown_m",
+    # 仮置き（URDF）：背もたれの上，0.86 m，20° 下向き．水平 68° は前カメラを 640x480 で使うときの値
+    "now_rtmo_s": "camera_z=0.86,camera_pitch=20,camera_hfov=68,detector=rtmo_s",
+    "now_topdown_m": "camera_z=0.86,camera_pitch=20,camera_hfov=68,detector=topdown_m",
+    # 案：1.1 m，30° 下向き（camera_coverage.py で座る途中の肩・腰・膝が 0.4〜0.8 m で写る）
+    "tall_rtmo_s": "camera_z=1.1,camera_pitch=30,camera_hfov=68,detector=rtmo_s",
+    "tall_topdown_m": "camera_z=1.1,camera_pitch=30,camera_hfov=68,detector=topdown_m",
+    # 参考：以前の仮の画角（水平 90°）．画角が狭くなった影響を見る
+    "now90_rtmo_s": "camera_z=0.86,camera_pitch=20,camera_hfov=90,detector=rtmo_s",
     # 参考：姿勢推定が近距離でも取りこぼさない場合（判定ロジックだけの限界）
-    "now_ideal": "camera_z=0.86,camera_pitch=20,camera_hfov=90,detector=ideal",
+    "now_ideal": "camera_z=0.86,camera_pitch=20,camera_hfov=68,detector=ideal",
     # 参考：認識を通さず sim の真値をそのまま behavior に渡す（振る舞い側の限界）
     "truth": "perception=truth",
 }
@@ -129,14 +131,18 @@ def report(out_dir: str, names: list[str]) -> str:
         fce = sum(x["feint_escapes"]["feint_crouch"] for x in s)
         fs = sum(x["feint_trials"]["feint_stop"] for x in s)
         fse = sum(x["feint_escapes"]["feint_stop"] for x in s)
+        # 射出を数え始める前の結果には無い
+        fcj = sum(x["feint_ejects"]["feint_crouch"] for x in s) if all("feint_ejects" in x for x in s) else None
+        sj = sum(x["sit_ejects"] for x in s) if all("sit_ejects" in x for x in s) else None
         near = [r["near"] for r in rs]
         nf = sum(n["frames"] for n in near)
         rows.append([name, str(len(rs)), pct(sits - len(esc), sits), med(esc), med(sign),
                      pct(sum(n["hip"] for n in near), nf), pct(sum(n["detected"] for n in near), nf),
-                     pct(fce, fc), pct(fse, fs), pct(fell, sits)])
+                     pct(fce, fc), "—" if fcj is None else pct(fcj, fc), pct(fse, fs), pct(fell, sits),
+                     "—" if sj is None else pct(sj, sits)])
     head = ["条件", "回数", "座ろうとしたのに逃げなかった", "逃げ始めるまで [s]", "座る兆候が初めて出るまで [s]",
-            "0.8 m 以内で腰が取れた", "0.8 m 以内で人を検出", "しゃがみかけで射出", "立ち止まりで射出",
-            "座らせなかった（尻もち）"]
+            "0.8 m 以内で腰が取れた", "0.8 m 以内で人を検出", "しゃがみかけで逃げた", "しゃがみかけで射出",
+            "立ち止まりで逃げた", "座らせなかった（尻もち）", "座ろうとしたときに射出"]
     lines = ["| " + " | ".join(head) + " |", "|" + "---|" * len(head)]
     lines += ["| " + " | ".join(r) + " |" for r in rows]
     return "\n".join(lines)
