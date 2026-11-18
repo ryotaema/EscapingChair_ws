@@ -9,7 +9,16 @@ __pycache__/
 *.mcap
 *.db3
 rosbag*/
+bags/
 *.pt
 *.onnx
 
 material/
+
+# 姿勢推定ベンチの結果とモデル
+tools/pose_bench/results*/
+tools/pose_bench/*.task
+sim_eval_out/
+
+# エレキ（回路・ファーム）は git 管理外
+electrical/
