@@ -22,3 +22,7 @@ sim_eval_out/
 
 # エレキ（回路・ファーム）は git 管理外
 electrical/
+
+# 3D プリントの部品：STL と図はスクリプトから数秒で作り直せるので入れない
+mechanical/**/stl/
+mechanical/**/preview/

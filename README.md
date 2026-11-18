@@ -5,14 +5,16 @@
 - 開発: この PC（Ubuntu 22.04 / ROS 2 Humble）
 - 実機搭載: メンバーのノート PC（G TUNE W4、RTX 5060 Laptop）に `git pull` → ビルドして運用
 - 設計メモ: [docs/architecture.md](docs/architecture.md)、未決事項: [docs/open_questions.md](docs/open_questions.md)
+- 開発ログ・今後の予定: [docs/dev_log.md](docs/dev_log.md)、認識モデルの選定: [docs/perception_model_selection.md](docs/perception_model_selection.md)
 - 元資料: `material/`（git 管理外。チーム内で別途共有）
 
 ## パッケージ
 
 | パッケージ | 内容 |
 |---|---|
-| `chair_interfaces` | msg 定義（PersonState / SafetyStatus / RobotState / TauntEvent） |
+| `chair_interfaces` | msg 定義（PersonState / PersonDetections / SafetyStatus / RobotState / TauntEvent） |
 | `chair_behavior` | 上位 FSM ＋ ESCAPE の BT（py_trees）。ロジックは `core/` に ROS 非依存で実装 |
+| `chair_perception` | 認識: カメラ画像 → 関節（RTMO）→ 距離・腰の高さ → 姿勢・座る兆候 → PersonState |
 | `chair_fake` | 疑似認識（キーボード／シナリオ）とモックハードウェア |
 | `chair_description` | 簡易 URDF（STP から寸法を拾った暫定値、前方カメラ付き） |
 | `chair_gazebo` | Gazebo Fortress の会場ワールド（人アクター付き）、ros_gz_bridge 設定 |
@@ -27,6 +29,20 @@ rosdep install --from-paths src --ignore-src -y
 colcon build --symlink-install
 source install/setup.bash
 ```
+
+### 認識ノードの準備（pip）
+
+rtmlib・onnxruntime-gpu は rosdep にないので pip で入れる。torch などの既存の版を変えないよう `--no-deps` を付ける。
+
+```bash
+pip install --user --no-deps rtmlib==0.0.16 onnxruntime-gpu==1.23.2 coloredlogs humanfriendly flatbuffers
+python3 -c "import onnxruntime as o; o.preload_dlls(); print(o.get_available_providers())"  # CUDAExecutionProvider が出れば OK
+```
+
+- CUDA / cuDNN は pip の torch（cu12x）と一緒に入るものを使う（`preload_dlls()` が読み込む）。torch がない PC では
+  `pip install --user nvidia-cudnn-cu12 nvidia-cublas-cu12 nvidia-cuda-runtime-cu12` などが要る。
+- GPU が使えなければ `device:=cpu`（RTMO-s で約 30 ms / 枚）。
+- モデルの重みは初回に `~/.cache/rtmlib` へダウンロードされる。
 
 ## 動かす（ハード・カメラなし）
 
@@ -45,6 +61,7 @@ ros2 service call /behavior/auto std_srvs/srv/Trigger   # 端末3: AUTO 開始
 ```bash
 ros2 launch chair_bringup sim.launch.py                        # 人（sim_person）が自動で色々な状況を作る
 ros2 launch chair_bringup sim.launch.py seed:=7                # 乱数固定（同じ展開を再現）
+ros2 launch chair_bringup sim.launch.py perception:=synthetic  # 認識を疑似関節＋chair_perception の判定に替える（view:=true で骨格表示）
 ros2 launch chair_bringup sim.launch.py person:=keyboard       # 認識はキーボード（別端末で fake_perception）
 ros2 launch chair_bringup sim.launch.py scenario:=sit_failed   # 認識はシナリオ再生
 ros2 launch chair_bringup sim.launch.py gui:=false             # ヘッドレス
@@ -53,6 +70,12 @@ ros2 launch chair_gazebo gazebo.launch.py world:=arena_actor.sdf  # 歩行アニ
 
 - `sim_person`: 人モデルを動かし（座る／立ち止まる／しゃがみかけ／素通り、尻もち後は追いかける）、
   真値から `PersonState` を出す（画角外・検出漏れ・距離ノイズあり）。行動の重みなどはノードのパラメータ。
+- `perception:=synthetic`: sim_person の真値（人の位置・向き・腰の高さ）から 3D 関節を作ってカメラに投影し，
+  誤差（画素ノイズ・関節の抜け・見落とし）を足して，実機と同じ判定（`chair_perception/core`）にかける．
+  behavior が受け取るのはこの結果で，真値は `/sim/person_state_truth` に移る．5 秒ごとに真値との誤差をログに出す．
+- 条件（カメラ位置・姿勢推定モデル）を変えて sim を何回も回し，座らせなかった率・フェイントでの射出などを比べる：
+  `python3 tools/sim_eval.py`（`--seeds`，`--duration`，`--parallel`，`--config`．結果は `sim_eval_out/summary.md`）．
+  カメラの描画を切って実時間より速く回し，並列の回は `ROS_DOMAIN_ID` と `IGN_PARTITION` を分ける．
 - sim では射出の 8 秒後にオペレーターの再装填を自動で真似る（`auto_reload_s:=0` で無効）。
 - 人モデルは衝突なし（椅子をすり抜ける）。真値は `/ground_truth/odom`（椅子）、`/person/odom`（人）。
 - `arena_actor.sdf` は初回起動時に人アクターのメッシュを Fuel からダウンロードする。
@@ -71,10 +94,35 @@ ros2 service call /behavior/reload std_srvs/srv/Trigger             # 射出済�
 ros2 service call /mock/reload std_srvs/srv/Trigger                 # モック射出機構に再装填
 ```
 
+## 認識（カメラ → 姿勢推定 → PersonState）
+
+```bash
+ros2 launch chair_bringup perception.launch.py view:=true            # Webカメラ /dev/video0 と重ね描き表示
+ros2 launch chair_bringup perception.launch.py source:=clip.mp4      # 動画ファイル / 画像フォルダ
+ros2 launch chair_bringup perception.launch.py source:=sim           # sim のカメラ（Gazebo は別に起動）
+ros2 launch chair_bringup perception.launch.py record:=sit_try1      # bags/sit_try1 に記録
+ros2 launch chair_bringup perception.launch.py calibration:=src/chair_bringup/config/innomaker_u20cam_640x480.yaml  # レンズ歪みを補正する（前カメラ Innomaker U20CAM-1080p-S1，640x480）
+
+# カメラのキャリブレーション（チェスボードを写して，内部パラメータと歪み係数を YAML に書く）
+python3 tools/calibrate_camera.py --source 0 --board 9x6 --square 0.024 --out my_camera.yaml
+# GUI でキャリブレーションから距離の確認までするなら ~/playGround/camera_calib_check
+
+# 記録した関節データで、パラメータを変えて判定をやり直す（CSV とグラフを出す）
+ros2 run chair_perception perception_replay bags/sit_try1 --params src/chair_perception/config/perception.yaml --out out/
+```
+
+- 出力: `/perception/person_state`（behavior が使う。sim_person と同じ）、`/perception/detections`（人ごとの関節・
+  距離・腰の高さ・速度）、`/perception/debug_image`（重ね描き）
+- カメラの取り付け位置・体格の仮定・しきい値は `src/chair_perception/config/perception.yaml`。
+  カメラの位置を変えたら、写る範囲を `python3 tools/camera_coverage.py --height 0.86 --pitch 20 --hfov 90` で確認する。
+- 歩行アクターで通し確認: `ros2 launch chair_gazebo gazebo.launch.py world:=arena_actor.sdf gui:=false` と
+  `ros2 launch chair_bringup perception.launch.py source:=sim view:=true`
+- 設計と残課題: [docs/perception.md](docs/perception.md)
+
 ## テスト
 
 ```bash
-colcon test --packages-select chair_behavior --event-handlers console_direct+
+colcon test --packages-select chair_behavior chair_perception --event-handlers console_direct+
 # もしくは: cd src/chair_behavior && python3 -m pytest test
 ```
 
