@@ -26,6 +26,17 @@ electrical/
 # 3D プリントの部品：STL と図はスクリプトから数秒で作り直せるので入れない
 mechanical/**/stl/
 mechanical/**/preview/
+mechanical/**/picture/
+# 刷るために書き出したもの（zip，スライサーの出力・プロジェクト），置き場所の外の STL，写真・画像
+mechanical/**/*.zip
+mechanical/**/*.stl
+mechanical/**/*.3mf
+mechanical/**/*.gcode
+mechanical/**/*.bgcode
+mechanical/**/*.png
+mechanical/**/*.jpg
+mechanical/**/*.jpeg
+mechanical/**/*.heic
 
 # 評価の結果・開発ログ・未決事項など，Issue に残す内容の下書きは手元だけに置く
 docs/notes/
