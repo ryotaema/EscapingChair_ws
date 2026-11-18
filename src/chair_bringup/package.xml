@@ -12,6 +12,7 @@
   <exec_depend>chair_behavior</exec_depend>
   <exec_depend>chair_fake</exec_depend>
   <exec_depend>chair_gazebo</exec_depend>
+  <exec_depend>chair_perception</exec_depend>
 
   <export>
     <build_type>ament_python</build_type>

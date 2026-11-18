@@ -10,6 +10,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/SafetyStatus.msg"
   "msg/RobotState.msg"
   "msg/TauntEvent.msg"
+  "msg/PersonDetection.msg"
+  "msg/PersonDetections.msg"
   DEPENDENCIES std_msgs
 )
 

@@ -24,6 +24,7 @@ setup(
             'fake_perception = chair_fake.fake_perception:main',
             'mock_hardware = chair_fake.mock_hardware:main',
             'sim_person = chair_fake.sim_person:main',
+            'sim_monitor = chair_fake.sim_monitor:main',
         ],
     },
 )

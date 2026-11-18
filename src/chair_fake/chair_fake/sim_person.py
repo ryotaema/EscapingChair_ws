@@ -8,7 +8,9 @@
 尻もちの後は、確率 chase_prob で起き上がって追いかける。
 
 PersonState は真値に画角・検出漏れ・距離ノイズを加えたもの（認識ノードができるまでの代用）。
+フェーズが変わるたびに sim_person/event（JSON 文字列）を出す（sim_monitor が評価に使う）。
 """
+import json
 import math
 import random
 from dataclasses import dataclass
@@ -20,7 +22,7 @@ from chair_interfaces.msg import PersonState
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
 from rclpy.node import Node
-from std_msgs.msg import Float64
+from std_msgs.msg import Float64, String
 
 # 椅子座標系での座面の範囲 [m]（chair.urdf.xacro と合わせる）
 SEAT_X = (-0.09, 0.35)
@@ -125,6 +127,7 @@ class SimPerson(Node):
         self.cmd_pub = self.create_publisher(Twist, "person/cmd_vel", 10)
         self.hip_pub = self.create_publisher(Float64, "person/hip", 10)
         self.state_pub = self.create_publisher(PersonState, "perception/person_state", 10)
+        self.event_pub = self.create_publisher(String, "sim_person/event", 50)
         self.dt = 1.0 / 30.0
         self.create_timer(self.dt, self._tick)
 
@@ -142,6 +145,8 @@ class SimPerson(Node):
     def _set_phase(self, phase: Phase, msg: str = "") -> None:
         self.phase = phase
         self.phase_start = self._now()
+        self.event_pub.publish(String(data=json.dumps(
+            {"t": self.phase_start, "phase": phase.name, "action": self.action, "msg": msg}, ensure_ascii=False)))
         if msg:
             self.get_logger().info(f"人: {msg}")
 

@@ -1,0 +1,31 @@
+# perception ノードのパラメータ。省略した項目は chair_perception/core/params.py・camera.py の既定値。
+perception:
+  ros__parameters:
+    model: rtmo_s            # rtmo_s / rtmo_m / rtmo_l / topdown_s / topdown_m
+    device: cuda             # cuda / cpu
+    detection_score_thr: 0.3
+    publish_debug_image: true
+
+    # カメラの取り付け（base_link 基準。URDF の仮置きと同じ値。実機が決まったら合わせる）
+    camera_x: -0.07
+    camera_z: 0.86
+    camera_pitch_deg: 20.0
+    camera_hfov_deg: 90.0
+    # レンズ歪み．camera_node に calibration_file を渡せば CameraInfo で届くので，ここは使わない．
+    # CameraInfo が来ない入力（歪み係数がすべて 0 のとき）にだけ使う．値は小数で書く（0 ではなく 0.0）
+    camera_distortion_model: plumb_bob
+    camera_d: [0.0, 0.0, 0.0, 0.0, 0.0]
+
+    # 体格の仮定（要実測）
+    hip_width_m: 0.24
+    torso_length_m: 0.50
+
+    # 接近速度（カルマンフィルタ。"window" で以前の 0.4 s の最小二乗）
+    approach_filter: kalman
+    approach_accel_noise_mps2: 1.0   # 大きいほど速く追従し，ノイズも残る
+    distance_noise_per_m2: 0.02      # 距離の観測誤差 σ = 0.03 + これ × 距離²（要実測）
+
+    # 座る兆候
+    sit_sign_max_distance_m: 1.0
+    sit_sign_hip_speed_mps: 0.25
+    sit_sign_min_drop_m: 0.08

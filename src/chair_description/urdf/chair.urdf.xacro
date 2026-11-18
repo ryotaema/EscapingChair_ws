@@ -30,7 +30,7 @@
   <xacro:property name="camera_x" value="-0.07"/>
   <xacro:property name="camera_z" value="0.86"/>
   <xacro:property name="camera_pitch" value="0.35"/>    <!-- 下向き [rad] ≈ 20° -->
-  <xacro:property name="camera_hfov" value="1.57"/>     <!-- 水平 90°（C960 は対角 90°、InnoMaker は水平 103°） -->
+  <xacro:property name="camera_hfov" value="1.57"/>     <!-- 水平 90°（仮の値．実機の Innomaker U20CAM-1080p-S1 は仕様で水平 103°，640x480 のキャリブレーションでは水平 68°） -->
 
   <xacro:macro name="box_inertia" params="m x y z">
     <inertia ixx="${m*(y*y+z*z)/12}" ixy="0" ixz="0" iyy="${m*(x*x+z*z)/12}" iyz="0" izz="${m*(x*x+y*y)/12}"/>

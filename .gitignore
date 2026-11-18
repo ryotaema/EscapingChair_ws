@@ -26,3 +26,6 @@ electrical/
 # 3D プリントの部品：STL と図はスクリプトから数秒で作り直せるので入れない
 mechanical/**/stl/
 mechanical/**/preview/
+
+# 評価の結果・開発ログ・未決事項など，Issue に残す内容の下書きは手元だけに置く
+docs/notes/

@@ -1,0 +1,58 @@
+# 前カメラ Innomaker U20CAM-1080p-S1（USB 0c45:6366）のキャリブレーション．640x480 MJPG，plumb_bob
+# 2026-11-17 撮影（101 枚，RMS 0.59 px，画像は material/calibration/innomaker_u20cam_20261117）
+# 正しいのは: 同じ個体・同じ解像度・ピントリングを動かしていないときだけ．撮り直しは ~/playGround/camera_calib_check
+image_width: 640
+image_height: 480
+camera_name: front_camera
+camera_matrix:
+  rows: 3
+  cols: 3
+  data:
+  - 563.0497253628031
+  - 0.0
+  - 345.3176436674527
+  - 0.0
+  - 560.1113500405544
+  - 264.01643308813846
+  - 0.0
+  - 0.0
+  - 1.0
+distortion_model: plumb_bob
+distortion_coefficients:
+  rows: 1
+  cols: 5
+  data:
+  - -0.46861933490816465
+  - 0.3131396280665172
+  - -0.005880551741776768
+  - -0.0018877603963349777
+  - -0.13999245221951184
+rectification_matrix:
+  rows: 3
+  cols: 3
+  data:
+  - 1.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+projection_matrix:
+  rows: 3
+  cols: 4
+  data:
+  - 563.0497253628031
+  - 0.0
+  - 345.3176436674527
+  - 0.0
+  - 0.0
+  - 560.1113500405544
+  - 264.01643308813846
+  - 0.0
+  - 0.0
+  - 0.0
+  - 1.0
+  - 0.0
