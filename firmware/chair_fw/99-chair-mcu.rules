@@ -1,0 +1,2 @@
+# /etc/udev/rules.d/ に置く．Pico（chair_fw）を /dev/chair_mcu にする．
+SUBSYSTEM=="tty", ATTRS{idVendor}=="2e8a", ATTRS{product}=="EscapingChair MCU", SYMLINK+="chair_mcu", MODE="0666"

@@ -1,0 +1,54 @@
+# chair_fw（Raspberry Pi Pico のファーム）
+
+基板 chair_ctrl v0 の Pico に書くファーム（v0.1.0）と，PC 側の試験ツール．通信の仕様は [protocol.md](protocol.md)，ピンは [src/board.h](src/board.h)．
+
+## 構成
+| ファイル | 中身 |
+|---|---|
+| `src/proto.[ch]` | COBS ＋ CRC-16 のフレーム．ハードに依存しない |
+| `src/control.[ch]` | 指令 → ドライバ入力の判断（タイムアウト，0 待ち，方向切り替え，アラーム解除，非常停止）．ハードに依存しない |
+| `src/hw_pico.c`，`hw.h`，`board.h` | GPIO，DAC（MCP4922），SPEED の計数（GPIO 割り込み），ADC，サーボ PWM |
+| `src/main.c` | 1 kHz で読む → 判断 → 出す，50 Hz で STATUS，USB の送受信，ウォッチドッグ 100 ms |
+| `test/` | PC 上のテスト（`make -C test`） |
+| `host/chair_mcu.py` | PC 側の試験ツール（フレームの符号化は hw_bridge でも使う） |
+| `host/wiring_check.py` | 配線後の動作チェック（段 2〜8）を対話で進め，結果を `bench_results/`（git 管理外）に残す |
+| `99-chair-mcu.rules` | udev（`/dev/chair_mcu`） |
+
+## 道具（~/pico に置く例．sudo 不要）
+- pico-sdk 2.1.1（TinyUSB 込み）: `~/pico/pico-sdk`
+- Arm GNU Toolchain 13.3.rel1: `~/pico/arm-gnu-toolchain-13.3.rel1-x86_64-arm-none-eabi`
+- picotool はビルドのときに自動で取ってくる（`build/_deps`）
+
+## ビルド
+```bash
+export PICO_SDK_PATH=~/pico/pico-sdk
+export PICO_TOOLCHAIN_PATH=~/pico/arm-gnu-toolchain-13.3.rel1-x86_64-arm-none-eabi
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build -j8          # → build/chair_fw.uf2
+make -C test                     # PC 上のテスト
+```
+
+## 書き込み
+BOOTSEL を押しながら USB をつなぐ → `RPI-RP2` ドライブに `build/chair_fw.uf2` をコピー．
+2 回目からは，ファームが動いていれば `picotool load -f build/chair_fw.uf2` でもよい（ボーレート 1200 で開いても BOOTSEL に入る）．
+
+## 試す（ドライバをつなぐ前に）
+```bash
+sudo cp 99-chair-mcu.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
+python3 host/chair_mcu.py info       # INFO proto=1 fw=0.1.0
+python3 host/chair_mcu.py monitor    # STATUS を表示
+python3 host/chair_mcu.py drive 500 -500 --secs 2
+```
+- 何もつないでいない Pico では，ALARM・SPEED が内蔵プルアップで High になるので **4 台とも「アラーム」と出る**（安全側）．GPIO の動きを見るときは ALARM のピン（GP11，12，13，20）を GND に落とす．
+- LED: 点灯 = 通常，ゆっくり点滅 = 通信断か 0 待ち，速い点滅 = アラーム．
+
+## 決めていない値（`src/control.h`）
+通信断 200 ms，方向切り替えの「止まった」100 ms，電圧のしきい値（非常停止・電源あり）．ベンチ試験で決める．
+
+## 配線後の動作チェック
+```bash
+python3 host/wiring_check.py              # 段 2 から 8 まで順に
+python3 host/wiring_check.py --stage 4    # 段 4 から
+python3 host/wiring_check.py --only 7     # 段 7 だけ
+```
+各項目で Enter で進む，テスターの値を入れる，y / n，s で飛ばす，q で終わる．終わるときは出力を全部止めてから閉じる．

@@ -20,7 +20,7 @@ tools/pose_bench/results*/
 tools/pose_bench/*.task
 sim_eval_out/
 
-# エレキ（回路・ファーム）は git 管理外
+# エレキの回路・資料は git 管理外（Pico のファームは firmware/）
 electrical/
 
 # 3D プリントの部品：STL と図はスクリプトから数秒で作り直せるので入れない
