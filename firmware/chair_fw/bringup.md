@@ -1,0 +1,139 @@
+# 実機への組み込みの手順（Pico と PC）
+
+組み上がった実機に Pico のファームを書き，ROS（behavior）から一連の動作（逃げる・射出・戻る）ができるところまでの手順．
+配線の確かめ方の詳細（テスターで測る点など）は手順書「配線後の動作チェック」（段 0〜8）にある．ここでは順番と PC 側の作業をまとめる．
+
+## 全体の流れ
+
+| 順 | すること | 使うもの |
+|---|---|---|
+| 1 | 通電の前の確認，電源キットだけの確認（段 0・1） | テスター |
+| 2 | 使う PC の準備 | この README の「道具」，`99-chair-mcu.rules` |
+| 3 | Pico にファームを書く | `build/chair_fw.uf2` |
+| 4 | 配線後の動作チェック（段 2〜8） | `host/wiring_check.py` |
+| 5 | 動作テスト（機能の確認と測定） | `host/chair_gui.py` |
+| 6 | サーボ・シリンダの位置と射出の手順を決める | `host/chair_gui.py` → `hardware.yaml` |
+| 7 | ROS から一連の動作を試す（車輪を浮かせて → 床で） | `robot.launch.py` |
+| 8 | 決まった値をソフトに入れる | `src/board.h`，`src/control.h`，sim |
+
+前の順が全部通るまで次へ進まない．
+
+## 守ること
+- **Pico は PC から指令が来ている間しか動かない．** `CMD_DRIVE` が 200 ms 来なければ走行もシリンダも止まり，通信が戻っても 0 の指令が来るまで動かない．PC 側のツールを閉じる・USB を抜く・PC が固まる，のどれでも止まる．
+- 車輪が回る試験は，車輪を床から浮かせて行う．非常停止ボタンは手元に置く．
+- PC と Pico の間には USB アイソレータを入れる（駆動電池の GND と PC の GND を直接つながない）．
+- 15A のヒューズは，非常停止ボタンを押した状態で挿す．挿したらボタンを戻す．
+- 片付けは「ボタンを押す → XT90 を外す → 制御 LiPo を外す → USB を抜く」の順．
+
+## 2. 使う PC の準備
+ファームのビルドと PC 側のツールは，ROS や姿勢推定の環境に依存しない．認識の試験に使っている PC でも，そのまま使える．
+
+```bash
+git pull
+sudo apt install python3-tk                       # GUI を使うときだけ．ほかは Python 3 の標準ライブラリだけで動く
+sudo cp firmware/chair_fw/99-chair-mcu.rules /etc/udev/rules.d/
+sudo udevadm control --reload && sudo udevadm trigger
+```
+- udev のルールを入れると，Pico が `/dev/chair_mcu` に見え，sudo なしで開ける．入れない場合は `/dev/ttyACM0` を使い，`sudo usermod -aG dialout $USER` のあとログインし直す．
+- ファームの uf2 は git に入っていない（`build/` は管理外）．ビルドした PC から uf2 をコピーして持っていくか，使う PC で README の「ビルド」をする．
+
+## 3. Pico にファームを書く
+1. BOOTSEL を押しながら Pico を USB でつなぐ → `RPI-RP2` のドライブが出る．
+2. `chair_fw.uf2` をそのドライブにコピーする．コピーが終わると Pico が再起動し，ドライブが消える．
+3. 確かめる．
+   ```bash
+   cd firmware/chair_fw
+   python3 host/chair_mcu.py info        # INFO proto=1 fw=0.1.0
+   ```
+- ファームを書き直すときは，ファームが動いていれば `picotool load -f build/chair_fw.uf2` でもよい．
+- Pico の LED：点灯 = 通常，ゆっくり点滅 = 通信断か 0 待ち，速い点滅 = アラーム．
+
+## 4. 配線後の動作チェック（段 2〜8）
+```bash
+python3 host/wiring_check.py              # 段 2 から 8 まで順に
+python3 host/wiring_check.py --stage 4    # 段 4 から
+```
+画面の指示に従い，テスターの値を入れる，y / n で答える．記録は `bench_results/`（git 管理外）に残る．
+段 2 は Pico だけ挿した状態で始める（TBD62083・MCP4922 はまだ挿さない）．
+
+## 5. 動作テスト（GUI）
+```bash
+python3 host/chair_gui.py
+```
+「接続」を押すと，GUI が裏で指令を送り続ける．全停止は Esc かスペース，または赤いボタン．
+
+| タブ | 中身 |
+|---|---|
+| 走行 | 押している間だけ動くボタン（矢印キーでも可）．左右のスライダーで決めた秒数だけ出す．指令の上限（既定 1000 mV）より大きい値は出さない |
+| サーボ | パルス幅（500〜2500 µs）を送る．「力を抜く」でパルスを止める |
+| シリンダ | 時間と速さを決めて伸ばす・縮める．「端まで縮める」で 0 点を合わせ，推定位置を表示する |
+| 自動テスト | 下の表の項目を順に試し，`bench_results/motion_test_*.md` に記録する．目で見る項目は「はい / いいえ」で答える |
+| 設定・射出 | hw_bridge の設定（`src/chair_bringup/config/hardware.yaml`）を読んで書く．射出・装填に戻す手順を試す |
+| ログ | 送った操作，Pico からの LOG |
+
+自動テストの項目：
+
+| テスト | 確かめること |
+|---|---|
+| 通信 | INFO の応答，STATUS が 50 Hz で来る，Pico が捨てたフレームが増えない |
+| 非常停止ボタン | 押すと ESTOP，戻すと DRIVE_POWER |
+| 走行 L / R | 前進・後退で回る，90% の回転数までの時間，減速停止と瞬時停止の時間，止まってから向きを変える |
+| 2 台いっしょに | 前進・後退・左右のその場旋回の向き（目で見る） |
+| 通信断で止まる | 指令を止めると止まり，0 を送るまで回り出さない |
+| 回している最中の非常停止 | 止まり，戻しても 0 を送るまで回り出さない |
+| サーボ | 1000〜2000 µs で滑らかに動く，パルスを止めると力が抜ける |
+| 電動シリンダ | 端まで縮めて止まる，500 ms で約 5 cm 伸び縮みする |
+| 指令と回転数（校正） | 左右を 4 段の指令で回し，mv = 傾き × rpm ＋ 切片 を求めて「設定・射出」タブに入れる |
+
+- 前進の向き：「走行 L / R」で，前進の向きに回らなかったら，走行タブの「前進の符号」を変えてやり直す．符号は `~/.config/chair_gui.json` に残る．
+- 「CSV 記録開始」を押すと，STATUS を全部 `bench_results/status_*.csv` に記録する（送った指令も入る）．加減速の時間や，指令 [mV] と回転数の関係を測るのに使う．
+- 実機がなくても操作は試せる：`python3 host/fake_pico.py` で偽の Pico を立て，表示されたポート（`/dev/pts/N`）に接続する．
+
+## 6. サーボ・シリンダの位置と射出の手順を決める
+サーボは絶対位置で動く（パルス幅 500〜2500 µs で約 270°）ので，「0 点」は装填の位置と射出の位置のパルス幅を決めること．
+シリンダは位置を測るものがないので，端まで縮めたところを 0 とし，伸ばす量は時間で決める．
+
+1. **シリンダの 0 点**：シリンダのタブで「端まで縮める（0 点）」．縮んで端で止まれば，推定位置が 0 になる．
+2. **シリンダの伸ばす量**：時間を変えて「伸ばす」→ 定規で測り，「端まで縮める」で戻す．座布団を押し出すのに要る時間を決める（約 100 mm/s．速さを下げると遅くなる）．
+3. **サーボの位置**：ホーンを機構から外して 1500 µs を出し，ホーンを付ける．サーボのタブでスライダーを少しずつ動かし（「動かしながら送る」），
+   装填の位置で「装填の位置：今の値にする」，射出の位置で「射出の位置：今の値にする」．「そこへ動かす」で行き来して確かめる．
+4. **射出の手順**：「設定・射出」タブに 1 行 1 動作で書き，「この手順を実行」で試す．順番と時間はハード班と決める．書き方はタブの下にある
+   （`servo fire`，`cyl extend 800`，`wait 0.3`，`wait_cyl 2.0` など）．装填に戻す手順も同じように書いて試す．
+5. **前進の符号・校正**：自動テストの「走行 L / R」「指令と回転数（校正）」．符号は走行タブ，傾き・切片は「設定・射出」タブに入る．
+6. 「hardware.yaml に保存」．コメントは残り，値だけ書き換わる．hw_bridge に反映するには
+   `colcon build --base-paths src --packages-select chair_bringup`（`--symlink-install` でビルドしていれば不要）．
+
+車輪の半径・トレッド・プーリ比は実物を測って「設定・射出」タブに入れる（今は sim と同じ仮の値）．
+
+## 7. ROS から一連の動作を試す
+`chair_hw` の `hw_bridge` が，behavior の `cmd_vel` を左右の指令にして Pico に送り，Pico の非常停止の状態を `safety/status` にして返す．
+射出（`ejector/eject`）は「設定・射出」タブで決めた手順を実行する．
+
+```bash
+colcon build --base-paths src && source install/setup.bash
+# 決めた筋書きで（人はいなくてよい）：接近 → 座る兆候 → 後退＋射出 → 尻もち → 元の位置に戻る．まず車輪を浮かせて
+ros2 launch chair_bringup robot.launch.py perception:=fake scenario:=sit_failed autostart:=true
+# カメラで（起動直後は MANUAL で動かない）
+ros2 launch chair_bringup robot.launch.py
+ros2 service call /behavior/auto std_srvs/srv/Trigger      # AUTO 開始
+ros2 service call /behavior/manual std_srvs/srv/Trigger    # 止める（MANUAL）
+ros2 service call /ejector/reload std_srvs/srv/Trigger     # 装填に戻す手順（MANUAL で座布団を入れるとき）
+ros2 service call /behavior/reload std_srvs/srv/Trigger    # 座布団を入れたことを behavior に伝える（MANUAL のときだけ）
+ros2 topic echo /hw/status                                 # Pico の状態（JSON）
+```
+- 非常停止を押すと behavior は EMERGENCY に入り，ボタンを戻しても `/behavior/reset` までは動かない．USB が抜けたときも EMERGENCY に入る（hw_bridge は 1 秒ごとにつなぎ直す）．
+- サーボの位置が決まっていない（0）と，射出は失敗し，逃げるのも途中でやめる（behavior の決まり：座布団なしでは逃げない）．
+- hw_bridge は起動したときに，サーボに装填の位置を出す（`servo_hold_us` が 0 のときは出さない）．
+
+## 8. 決まった値をソフトに入れる
+
+| 決まること | 入れる先 |
+|---|---|
+| ADC の係数（テスターとの差） | `src/board.h` の `ADC_VREF_MV` |
+| 非常停止・電源ありの電圧のしきい値 | `src/control.h` の `CTL_ESTOP_*`，`CTL_POWER_ON_MV` |
+| 通信断・止まったとみなす時間 | `src/control.h` の `CTL_CMD_TIMEOUT_MS`，`CTL_DIR_STOP_MS` |
+| サーボの信号（3.3V で動かないとき） | 基板の JP3 を 2-3 にし，`src/board.h` の `SERVO_INVERT` を 1 |
+| 前進のときの左右の符号，指令 [mV] と回転数の関係，加減速の時間 | hw_bridge のパラメータ（YAML），sim の逃げ方 |
+| シリンダの ms → mm（速さごと） | hw_bridge のパラメータ |
+
+ファームを変えたらビルドし直して書き，自動テストの「通信」からやり直す．

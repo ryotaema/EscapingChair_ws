@@ -185,6 +185,9 @@ static uint16_t adc_to_mv(uint32_t filt16, uint32_t num, uint32_t den) {
 
 void hw_read(ctl_in_t *in) {
     for (int i = 0; i < M_COUNT; i++) in->alarm[i] = gpio_get(ALM_PINS[i]);  // 正常 = Low
+#if !USE_SHOOTER
+    in->alarm[M_SHT_A] = in->alarm[M_SHT_B] = false;  // つないでいないので開放（プルアップで High）になる．読まない
+#endif
     in->pz = !gpio_get(PIN_PZ_IN);  // 検出 = Low（PZ-M11 の動作モードによる）
 
     uint64_t now = time_us_64();

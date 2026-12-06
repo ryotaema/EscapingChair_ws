@@ -34,7 +34,7 @@
   - Pico は絶対値を 0〜3300 にクランプする．
 - `flags` bit0 `BRAKE`: 1 なら RUN/BRAKE を OFF（瞬時停止）．通常は 0．
 
-**`CMD_SHOOT`**（シューター 2 台）
+**`CMD_SHOOT`**（シューター 2 台．`board.h` の `USE_SHOOTER` が 0 のときは受け取っても無視する）
 - `mode`: 0 = 減速停止，1 = 運転，2 = 瞬時停止（シューターの RUN/BRAKE は基板で常に ON なので，減速停止と同じ）．
 - 速度はドライバのつまみで固定（ソフトからは変えない）．START/STOP は 2 台共通．RUN/BRAKE は基板で常に ON．
 - 通信断のとき，Pico はシューターも減速停止にする．
@@ -72,7 +72,7 @@
 | `t_ms` | u32 | Pico の起動からの時間 |
 | `ack_seq` | u8 | 最後に受け付けた `CMD_DRIVE` の `seq` |
 | `state` | u8 | bit0 `ESTOP`，bit1 `DRIVE_POWER`，bit2 `CMD_TIMEOUT`，bit3 `WAIT_ZERO`，bit4 `DIR_CHANGING`，bit5 `PZ`，bit6 `ALARM_RESETTING`，bit7 `CYL_MOVING`（電動シリンダを動かしている） |
-| `alarm` | u8 | bit0〜3: DRIVE_L，DRIVE_R，SHOOT_A，SHOOT_B（1 = アラーム） |
+| `alarm` | u8 | bit0〜3: DRIVE_L，DRIVE_R，SHOOT_A，SHOOT_B（1 = アラーム）．`USE_SHOOTER` が 0 のときは SHOOT_A・SHOOT_B を読まず常に 0 |
 | `rx_errors` | u8 | 捨てたフレームの数（飽和カウンタ） |
 | `count` | i32 ×4 | SPEED パルスの累積（符号は指令した方向）．オドメトリ用 |
 | `rpm` | i16 ×4 | モーター軸の回転数（前回の STATUS からのパルス数とその間隔から．100 ms パルスが無ければ 0）．符号は指令した方向 |
@@ -113,7 +113,7 @@
 |---|---|---|
 | `cmd_vel`（Twist） | 購読 | 差動 2 輪の運動学 → 各輪の回転数 → 校正テーブルで mV → `CMD_DRIVE`（50 Hz で送り続ける．`cmd_vel` が 0.3 s 来なければ 0） |
 | `safety/status`（SafetyStatus） | 配信 | `STATUS` の `ESTOP`，`DRIVE_POWER` から．`STATUS` が 200 ms 来なければ**配信しない**（behavior が 0.5 s で EMERGENCY に入る） |
-| `ejector/eject`（Trigger） | サービス | シューターとサーボの手順を実行 [未定] 順番とタイミング（ハード班と決める） |
+| `ejector/eject`（Trigger） | サービス | サーボと電動シリンダの手順を実行 [未定] 順番とタイミング（ハード班と決める） |
 | `odom`（Odometry） | 配信 | `count` から（方向は指令から推定．外力で回されたときはずれる） |
 | `hw/status`（新規 msg [未定]） | 配信 | 電圧，アラーム，回転数，`rx_errors` など．ログ・UI 用 |
 | `hw/alarm_reset`（Trigger） | サービス | `CMD_ALARM_RESET` を送る |

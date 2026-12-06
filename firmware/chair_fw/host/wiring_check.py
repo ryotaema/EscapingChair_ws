@@ -18,106 +18,14 @@ import argparse
 import datetime
 import os
 import sys
-import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chair_mcu as cm  # noqa: E402
+from mcu_link import Link  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULT_DIR = os.path.normpath(os.path.join(HERE, '..', 'bench_results'))
-
-
-class Link(threading.Thread):
-    """Pico との通信を裏で回す．CMD_DRIVE（50 Hz）と CMD_SHOOT（1 Hz）を送り続け，最新の STATUS を持つ．"""
-
-    def __init__(self, port):
-        super().__init__(daemon=True)
-        self.mcu = cm.Mcu(port)
-        self.lock = threading.Lock()
-        self.l = self.r = 0
-        self.brake = False
-        self.shoot_mode = 0
-        self.heartbeat = True
-        self.status = None
-        self.status_t = 0.0
-        self.info = None
-        self.logs = []
-        self.running = True
-
-    def run(self):
-        next_drive = next_shoot = time.monotonic()
-        while self.running:
-            now = time.monotonic()
-            with self.lock:
-                if self.heartbeat and now >= next_drive:
-                    self.mcu.drive(self.l, self.r, self.brake)
-                    next_drive = now + 0.02
-                if self.heartbeat and now >= next_shoot:
-                    self.mcu.shoot(self.shoot_mode)
-                    next_shoot = now + 1.0
-            for f in self.mcu.poll(0.005):
-                t, _, p = f
-                if t == cm.MSG_STATUS and len(p) == cm.struct.calcsize(cm.STATUS_FMT):
-                    self.status = cm.decode_status(p)
-                    self.status_t = time.monotonic()
-                elif t == cm.MSG_INFO:
-                    self.info = cm.describe(f)
-                elif t == cm.MSG_LOG:
-                    self.logs.append(cm.describe(f))
-
-    # ---- 指令 ----
-    def drive(self, l, r, brake=False):
-        with self.lock:
-            self.l, self.r, self.brake = l, r, brake
-
-    def shoot(self, mode):
-        with self.lock:
-            self.shoot_mode = mode
-            self.mcu.shoot(mode)
-
-    def servo(self, us):
-        with self.lock:
-            self.mcu.servo(us)
-
-    def cyl(self, action, ms=0, duty=100):
-        with self.lock:
-            self.mcu.cyl(action, ms, duty)
-
-    def alarm_reset(self):
-        with self.lock:
-            self.mcu.send(cm.MSG_CMD_ALARM_RESET)
-
-    def get_info(self, timeout=1.0):
-        self.info = None
-        with self.lock:
-            self.mcu.send(cm.MSG_GET_INFO)
-        end = time.monotonic() + timeout
-        while self.info is None and time.monotonic() < end:
-            time.sleep(0.02)
-        return self.info
-
-    def fresh_status(self, max_age=0.3):
-        if self.status is None or time.monotonic() - self.status_t > max_age:
-            return None
-        return self.status
-
-    def safe_stop(self):
-        """出力を全部止める（終わるとき・Ctrl-C のとき）"""
-        try:
-            self.drive(0, 0)
-            self.shoot(0)
-            self.cyl('stop')
-            self.servo(0)
-            time.sleep(0.1)
-        except OSError:
-            pass
-
-    def close(self):
-        self.safe_stop()
-        self.running = False
-        self.join(timeout=0.5)
-        self.mcu.close()
 
 
 def line(s):
@@ -243,7 +151,7 @@ class Session:
         self.record(2, 'STATUS が 50 Hz で来る', '来る', '来ている' if s else '来ない', s is not None)
         if s:
             print(f'    {line(s)}')
-            self.record(2, '何もつないでいない状態のアラーム', '4 台ともアラーム（安全側）', ','.join(s['alarm']) or 'なし', len(s['alarm']) == 4)
+            self.record(2, '何もつないでいない状態のアラーム', '走行の 2 台（DRV_L・DRV_R）がアラーム（安全側）', ','.join(s['alarm']) or 'なし', set(s['alarm']) == {'DRV_L', 'DRV_R'})
         self.measure(2, 'Pico の 3V3（36 番）と GND', '3.25〜3.35 V', 3.25, 3.35)
         v = self.measure(2, 'J1-1（電池）と J1-3（GND）', '制御 LiPo の電圧（6.6〜8.4 V）', 6.6, 8.45)
         self.compare_adc(2, '制御 LiPo の電圧：ADC とテスター', 'v_ctrl_mv', v)
@@ -254,7 +162,7 @@ class Session:
         self.header(3, '入出力（ドライバの電源は入れない）', '制御 LiPo の 5A だけ',
                     ['制御 LiPo を外して TBD62083 ×2・MCP4922 を挿す（切り欠きの向き）',
                      'CN2 のケーブルはドライバから外す',
-                     '4 台全部の ALARM を GND に落とす：J5・J7・J9・J11 の 1 番 ↔ 同じ XH の 3 番（デュポンのメス-メス線）'])
+                     '走行 2 台の ALARM を GND に落とす：J5・J7 の 1 番 ↔ 同じ XH の 3 番（デュポンのメス-メス線）'])
         s = self.wait_status(lambda s: not s['alarm'], 2.0)
         self.record(3, 'ALARM を GND に落としたあとのアラーム', 'なし', ','.join(s['alarm']) if s else 'STATUS なし', bool(s) and not s['alarm'])
         print('\n  走行の出力を 500 / −500 mV にします．出しているあいだに測ってください．')
@@ -268,11 +176,6 @@ class Session:
         self.link.drive(0, 0)
         time.sleep(0.5)
         self.yesno(3, '指令を 0 にしたあとの J6-5 と GND', '開放に戻る')
-        print('\n  シューターを運転にします．')
-        self.link.shoot(1)
-        time.sleep(0.5)
-        self.yesno(3, 'J10-5・J12-5（シューターの START/STOP）と GND', 'どちらもほぼ 0 Ω')
-        self.link.shoot(0)
         self.link.alarm_reset()
         s = self.wait_status(lambda s: 'ALARM_RESETTING' in s['state'], 1.0)
         self.record(3, 'アラーム解除（reset）', 'ALARM_RESETTING が一度立つ', '立った' if s and 'ALARM_RESETTING' in s['state'] else '見えなかった', None)
@@ -366,7 +269,7 @@ class Session:
     def stage7(self):
         self.header(7, 'ドライバとモーターを 1 台ずつ', '段 6 のものに，試す台の 15A を 1 本だけ足す',
                     ['車輪を床から浮かせる', 'CN2 のケーブルは試す台だけ挿す', 'ボタンを押した状態で 15A を挿し，挿したらボタンを戻す'])
-        for i, name in enumerate(cm.MOTORS):
+        for i, name in enumerate(cm.MOTORS[:2]):  # 走行の 2 台（シューターは使わない）
             a = self.ask(f'\n  --- {name} を試しますか？（Enter = はい，s = 飛ばす）> ')
             if a.lower() == 's':
                 continue
@@ -379,13 +282,8 @@ class Session:
             self.zero_then()
             rpms, vmax = [], 0
             for mv in (500, -500):
-                if i < 2:
-                    l, r = (mv, 0) if i == 0 else (0, mv)
-                    self.link.drive(l, r)
-                elif mv > 0:
-                    self.link.shoot(1)
-                else:
-                    break  # シューターは向きを基板の JP1/JP2 で決めるので 1 方向だけ
+                l, r = (mv, 0) if i == 0 else (0, mv)
+                self.link.drive(l, r)
                 peak = 0
                 end = time.monotonic() + 3.0
                 while time.monotonic() < end:
@@ -396,25 +294,23 @@ class Session:
                     time.sleep(0.05)
                 rpms.append(peak)
                 self.link.drive(0, 0)
-                self.link.shoot(0)
                 time.sleep(2.0)
             ok = all(r > 0 for r in rpms)
             self.record(7, f'{name} を 500 mV で回す', '回る（rpm > 0）', f'rpm {rpms}', ok)
             d = self.ask(f'  {name} の ＋ の向き（軸から見て cw / ccw）> ')
             self.record(7, f'{name} の ＋ の向き', '記録', d or '未記録', None)
-            if i < 2:
-                l, r = (500, 0) if i == 0 else (0, 500)
-                self.link.drive(l, r)
-                time.sleep(2.0)
-                self.link.drive(0, 0, brake=True)
-                t0 = time.monotonic()
-                while time.monotonic() - t0 < 3.0:
-                    s = self.link.fresh_status()
-                    if s:
-                        vmax = max(vmax, s['v_drv_sw_mv'])
-                    time.sleep(0.05)
-                self.link.drive(0, 0)
-                self.yesno(7, f'{name} の瞬時停止', 'すぐ止まる')
+            l, r = (500, 0) if i == 0 else (0, 500)
+            self.link.drive(l, r)
+            time.sleep(2.0)
+            self.link.drive(0, 0, brake=True)
+            t0 = time.monotonic()
+            while time.monotonic() - t0 < 3.0:
+                s = self.link.fresh_status()
+                if s:
+                    vmax = max(vmax, s['v_drv_sw_mv'])
+                time.sleep(0.05)
+            self.link.drive(0, 0)
+            self.yesno(7, f'{name} の瞬時停止', 'すぐ止まる')
             self.record(7, f'{name} を回したときの V sw の最大', '26.4 V 以下（27.6 V で過電圧アラーム）', f'{vmax / 1000:.2f} V', vmax <= 26400)
             self.yesno(7, f'{name} の 2200µF とドライバ', '熱くない，膨らんでいない')
 
@@ -450,7 +346,7 @@ class Session:
         s = self.wait_status(lambda s: True, 1.0)
         self.record(8, 'CMD_DRIVE を止める（通信断）', 'CMD_TIMEOUT が立ち，減速して止まる', line(s), bool(s) and ('CMD_TIMEOUT' in s['state'] or 'WAIT_ZERO' in s['state']))
         self.yesno(8, '通信断で止まったか（目で）', '200 ms ほどで減速して止まった')
-        self.yesno(8, '回している最中に制御 LiPo を抜く（手で）', '走行は瞬時，シューターは減速して止まる，シリンダは止まる')
+        self.yesno(8, '回している最中に制御 LiPo を抜く（手で）', '走行は瞬時に止まる，シリンダは止まる')
         self.yesno(8, 'ROS の behavior を起動してボタンを押す（手で）', 'EMERGENCY に入る')
 
 

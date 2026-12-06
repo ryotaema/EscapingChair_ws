@@ -4,7 +4,7 @@
 
 ```
 認識ノード / fake_perception ──PersonState──┐
-マイコン / mock_hardware ──SafetyStatus────┤
+hw_bridge / mock_hardware ──SafetyStatus──┤
                                            ▼
                     behavior_node（20 Hz）
                     ┌───────────────────────────────────────────┐
@@ -34,6 +34,8 @@ ROOT
   射出済み（未装填）なら逃げない（座布団なしで床に落とさない）．
 - OCCUPIED：WATCH・WARY・OBSERVE・RETURN で座られたら止まり，立つまで動かない．
 - RETURN：逃げた分（走行指令の積算）だけ前進して元の位置に戻る．人が近い・座っている・床にいるときは戻らない．
+  座面のセンサがないので，近く（`seat_vanish_distance_m`，0.7 m）で見えなくなった人も座っているかもしれないとみなして戻らない
+  （椅子に座った人はカメラの死角に入る）．離れたところで人が見えたら戻ってよい．
   戻る途中で人が近づけば WARY へ．逃げ続けて壁際に追い込まれないため（`return_home: false` で戻らない）．
 
 遷移表は `src/chair_behavior/chair_behavior/core/machine.py` の `build_transitions()`。
@@ -52,4 +54,4 @@ ROOT
 - 状態を増やす: `build_states()` に追加し、`build_transitions()` に行を足す。
 - 逃走パターンを増やす: `escape_tree.py` で Selector を置き、条件で選ぶ。
 - 新しい入力（座面センサ等）: msg を追加 → `EventDetector` でイベント化 → 遷移表で使う。
-- 実機化: `chair_fake` のモックを、同じトピック・サービス名の実ノードに置き換える。
+- 実機化: `chair_fake` の `mock_hardware` と同じトピック・サービス名の `chair_hw/hw_bridge` に置き換える（`robot.launch.py`）。

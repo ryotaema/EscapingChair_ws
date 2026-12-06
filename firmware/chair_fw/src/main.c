@@ -3,6 +3,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "board.h"
 #include "control.h"
 #include "hardware/watchdog.h"
 #include "hw.h"
@@ -90,7 +91,9 @@ static void handle(const proto_msg_t *m, uint32_t t) {
             return;
         case MSG_CMD_SHOOT:
             if (m->len != 1) break;
+#if USE_SHOOTER
             ctl_on_shoot(&g_ctl, m->payload[0]);
+#endif
             return;
         case MSG_CMD_SERVO:
             if (m->len != 2) break;

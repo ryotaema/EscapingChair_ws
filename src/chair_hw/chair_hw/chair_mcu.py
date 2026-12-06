@@ -1,0 +1,1 @@
+../../../firmware/chair_fw/host/chair_mcu.py

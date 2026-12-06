@@ -34,6 +34,8 @@
 #define PIN_SERVO 22
 // 基板の JP3 を 2-3（5V，U2-7 で反転）にしたときは 1．PWM の極性を反転して出す
 #define SERVO_INVERT 0
+// シューター（BLH 2 台）をつなぐときは 1．0 ならシューターの ALARM を読まず（常に正常），CMD_SHOOT を無視する
+#define USE_SHOOTER 0
 #define PIN_LED 25
 
 #define ADC_CH_VDRV_SW 0   // GP26

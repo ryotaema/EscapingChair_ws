@@ -1,0 +1,1 @@
+../../../firmware/chair_fw/host/eject_seq.py

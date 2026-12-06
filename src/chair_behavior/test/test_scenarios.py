@@ -295,3 +295,37 @@ def test_autostart_waits_for_safety_signal():
     assert h.run(0.2) == "SEARCH"
     h.command("manual")
     assert h.run(0.5) == "MANUAL"  # 一度 AUTO に入ったら autostart は再発火しない
+
+
+def test_no_return_while_person_vanished_near_the_chair():
+    # 座面のセンサがないので，近くで見えなくなった人は座っている（カメラの死角）かもしれない
+    h = Harness()
+    h.to_wary()
+    h.run(1.0, "sit_sign")
+    h.run(1.5)
+    assert h.bh.ctx.offset_m < -0.5
+    h.run(12.0, "none")  # 0.6 m で見えなくなった（OBSERVE・COOLDOWN を過ぎても）
+    assert "RETURN" not in h.states
+    assert all(c == (0.0, 0.0) for c in h.cmds[-200:])
+    h.run(2.0, "far")  # 離れたところで人が見えたら戻ってよい
+    assert "RETURN" in h.states[-40:]
+
+
+def test_person_lost_far_away_still_returns():
+    h = Harness()
+    h.to_wary()
+    h.run(1.0, "sit_sign")
+    h.run(1.5)
+    h.run(1.0, "on_floor")
+    h.run(1.0, "far")
+    h.run(5.0, "none")  # 3 m 先で見えなくなっただけ
+    assert "RETURN" in h.states
+
+
+def test_vanish_rule_can_be_disabled():
+    h = Harness(seat_vanish_distance_m=0.0)
+    h.to_wary()
+    h.run(1.0, "sit_sign")
+    h.run(1.5)
+    h.run(12.0, "none")
+    assert "RETURN" in h.states

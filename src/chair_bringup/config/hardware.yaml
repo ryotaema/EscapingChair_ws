@@ -1,0 +1,26 @@
+# hw_bridge（実機の Pico とつなぐ）のパラメータ．firmware/chair_fw/host/chair_gui.py の「設定・射出」タブからも書き換える．
+# 小数のパラメータは小数で書く（1 ではなく 1.0．ROS は型が違うと起動しない）．
+# 書き換えたら colcon build --base-paths src --packages-select chair_bringup（--symlink-install なら不要）
+hw_bridge:
+  ros__parameters:
+    port: ""                  # 空なら /dev/chair_mcu か /dev/ttyACM*
+    cmd_timeout_s: 0.3        # cmd_vel がこれより来なければ止める
+
+    # --- 走行（差動 2 輪） ---
+    wheel_radius_m: 0.075     # 仮（sim と同じ．実物を測る）
+    tread_m: 0.386            # 仮（左右の車輪の中心の間隔）
+    gear_ratio: 5.0
+    pulley_ratio: 1.0         # 未定（ギヤの出力軸 → 車輪）
+    sign_l: 1                 # 前進のときの符号（＋ = CW）．動作テストの「走行 L / R」で決める
+    sign_r: -1
+    mv_per_motor_rpm: 1.25    # 仮（BLH は 5 V で約 4000 r/min）．動作テストの「指令と回転数」で測る
+    mv_offset: 0.0
+    max_mv: 3300
+
+    # --- 射出機構 ---
+    servo_hold_us: 0          # 装填の位置 [µs]．0 = 未定（パルスを出さない）．chair_gui.py のサーボのタブで決める
+    servo_fire_us: 0          # 射出の位置 [µs]
+    # 手順の書き方は firmware/chair_fw/host/eject_seq.py．順番と時間はハード班と決める（今は仮）
+    eject_steps: ["servo fire", "wait 0.3", "cyl extend 800", "wait_cyl 2.0"]
+    reload_steps: ["cyl retract 0", "wait_cyl 3.0", "servo hold"]
+    home_on_start: false      # true なら，つないだら reload_steps を実行する（シリンダが動くので注意）

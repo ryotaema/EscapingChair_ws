@@ -14,6 +14,7 @@
 | `chair_behavior` | 上位 FSM ＋ ESCAPE の BT（py_trees）。ロジックは `core/` に ROS 非依存で実装 |
 | `chair_perception` | 認識: カメラ画像 → 関節（RTMO）→ 距離・腰の高さ → 姿勢・座る兆候 → PersonState |
 | `chair_fake` | 疑似認識（キーボード／シナリオ）とモックハードウェア |
+| `chair_hw` | 実機の Pico とつなぐ `hw_bridge`（cmd_vel → 左右の指令，非常停止の状態，射出の手順）．値は `chair_bringup/config/hardware.yaml` |
 | `chair_description` | 簡易 URDF（STP から寸法を拾った暫定値、前方カメラ付き） |
 | `chair_gazebo` | Gazebo Fortress の会場ワールド（人アクター付き）、ros_gz_bridge 設定 |
 | `chair_bringup` | launch と設定 |
@@ -52,6 +53,17 @@ ros2 launch chair_bringup fake.launch.py scenario:=sit_failed
 ros2 launch chair_bringup fake.launch.py          # 端末1
 ros2 run chair_fake fake_perception               # 端末2: 0〜5 キーで人の状態を切替
 ros2 service call /behavior/auto std_srvs/srv/Trigger   # 端末3: AUTO 開始
+```
+
+## 実機で動かす
+
+Pico のファームの書き込みと配線・動作の確認は [firmware/chair_fw/bringup.md](firmware/chair_fw/bringup.md)．
+
+```bash
+ros2 launch chair_bringup robot.launch.py                       # カメラで認識．起動直後は MANUAL（動かない）
+ros2 service call /behavior/auto std_srvs/srv/Trigger          # AUTO 開始
+ros2 launch chair_bringup robot.launch.py perception:=fake scenario:=sit_failed autostart:=true  # 筋書きで一連の動作（車輪を浮かせて）
+ros2 service call /ejector/reload std_srvs/srv/Trigger         # 装填の位置に戻す（シリンダを縮めてサーボを装填の位置へ）
 ```
 
 ## シミュレーション（Gazebo Fortress）

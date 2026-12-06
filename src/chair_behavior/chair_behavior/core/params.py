@@ -54,6 +54,8 @@ class BehaviorParams:
     return_min_m: float = 0.1         # ずれがこれより小さければ戻らない
     return_wait_s: float = 1.0        # WATCH・SEARCH にこの時間いたら戻り始める
     occupied_clear_s: float = 1.0     # 座られたあと，座っていない状態がこの時間続いたら次へ
+    # 座面のセンサがないので，この距離以内で見失った人は座っているかもしれないとみなし，戻らない（0 で無効）
+    seat_vanish_distance_m: float = 0.7
 
     # --- 煽り ---
     taunt_min_gap_s: float = 3.0

@@ -113,9 +113,9 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
         return not ({"estop", "safety_lost", "safety_unknown"} & c.events)
 
     def can_return(c: ChairContext) -> bool:
-        # 人が近い・座っている・床にいるときは前に出ない
+        # 人が近い・座っている・床にいる・近くで見えなくなった（座っているかもしれない）ときは前に出ない
         return (p.return_home and abs(c.offset_m) > p.return_min_m
-                and not ({"near", "seated", "on_floor"} & c.events))
+                and not ({"near", "seated", "on_floor", "vanished_near"} & c.events))
 
     def detected(c: ChairContext) -> bool:
         return "person_detected" in c.events

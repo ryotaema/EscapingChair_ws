@@ -1,9 +1,14 @@
 """認識・安全系の入力から、デバウンス済みのイベント集合を作る。
 
 イベントはレベルトリガ（条件が成り立つ間、毎 tick 出る）。
+
+vanished_near: 座面のセンサがないので，近くで見えなくなった人は椅子に座っている（カメラの死角）かもしれないとみなす．
+  近く（seat_vanish_distance_m 以内）で見失ったら立て，それより遠くで人が見えたら下ろす．
+  これが出ている間は，前に出て元の位置に戻る（RETURN）ことをしない．
 """
 from __future__ import annotations
 
+import math
 from typing import Optional
 
 from .model import Intent, PersonObs, Posture, SafetyObs
@@ -45,6 +50,8 @@ class EventDetector:
         self._on_floor = Debouncer(p.on_floor_on_frames)
         self._all = (self._detected, self._near, self._sit_sign, self._seated, self._on_floor)
         self._last_stamp: Optional[float] = None
+        self._last_distance = math.nan  # 最後に見えたときの距離
+        self.vanished_near = False
 
     def update(self, person: Optional[PersonObs], safety: Optional[SafetyObs], now: float) -> set[str]:
         p = self._p
@@ -65,7 +72,16 @@ class EventDetector:
             self._last_stamp = person.stamp
             limit = p.wary_distance_m + (p.wary_hysteresis_m if self._near.state else 0.0)
             seen = person.detected
+            was_detected = self._detected.state
             self._detected.update(seen)
+            if seen and math.isfinite(person.distance_m):
+                self._last_distance = person.distance_m
+            vanish = p.seat_vanish_distance_m
+            if vanish > 0.0:
+                if self._detected.state and self._last_distance > vanish:
+                    self.vanished_near = False
+                elif was_detected and not self._detected.state and self._last_distance <= vanish:
+                    self.vanished_near = True
             self._near.update(seen and person.distance_m < limit)  # NaN は常に False
             self._sit_sign.update(seen and person.intent == Intent.SIT_SIGN)
             self._seated.update(seen and person.posture == Posture.SITTING)
@@ -79,4 +95,6 @@ class EventDetector:
             events.add("seated")
         if self._on_floor.state:
             events.add("on_floor")
+        if self.vanished_near:
+            events.add("vanished_near")
         return events
