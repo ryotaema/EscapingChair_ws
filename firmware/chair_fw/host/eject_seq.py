@@ -8,10 +8,12 @@ chair_gui.py（手で試す）と hw_bridge（ROS から射出する）で同じ
   servo off             パルスを止める（力が抜ける）
   cyl extend 600        電動シリンダを 600 ms 伸ばす（速さ 100%）
   cyl extend 600 50     速さ 50% で 600 ms
-  cyl retract 0         端まで縮める（0 = 次の指令まで．端で止まる）
+  cyl extend 1500       端まで伸ばす（全ストロークより長い時間を書く．端に着くとシリンダが自分で止まる）
+  cyl retract 0         縮める（0 = 次の指令まで．Pico からは止まったか分からないので wait_cyl は待ちきりになる）
   cyl stop
   wait 0.3              0.3 秒待つ
-  wait_cyl 2.0          シリンダが止まる（CYL_MOVING が消える）まで待つ．最大 2.0 秒
+  wait_cyl 2.0          シリンダが止まる（CYL_MOVING が消える）まで待つ．2.0 秒たっても動いていたら手順を失敗で止める
+                        （押し上げきっていないのに投げない）．時間を決めた cyl のあとに使う
 """
 import time
 
@@ -65,7 +67,8 @@ def _parse_one(w, names):
 
 
 class Sequence:
-    """update() を周期的に呼ぶと順に進む．act は servo(us) と cyl(action, ms, duty) を持つもの．"""
+    """update() を周期的に呼ぶと順に進む．act は servo(us) と cyl(action, ms, duty) を持つもの．
+    終わるか失敗すると update() が True を返す．失敗したかは failed（理由の文字列）で見る．"""
 
     def __init__(self, steps, act, clock=time.monotonic):
         self.steps = list(steps)
@@ -75,10 +78,11 @@ class Sequence:
         self.until = None
         self.started_cyl = False
         self.log = []  # 実行した動作（表示用）
+        self.failed = ''  # 失敗したときの理由（そこで止まる）
 
     @property
     def done(self):
-        return self.i >= len(self.steps)
+        return self.i >= len(self.steps) or bool(self.failed)
 
     def update(self, status):
         """status: STATUS の dict（無ければ None）．終わったら True"""
@@ -96,6 +100,10 @@ class Sequence:
                     self.started_cyl = False
                 moving = bool(status) and 'CYL_MOVING' in status['state']
                 self.started_cyl |= moving
+                if moving and now >= self.until:
+                    self.failed = f'wait_cyl {s[1]:g}: 時間内にシリンダが止まらない'
+                    self.act.cyl('stop', 0, 100)
+                    return True
                 # 指令の直後はまだ CYL_MOVING が立っていないことがあるので，0.2 秒は待つ
                 if now < self.until and (moving or (not self.started_cyl and now < self.until - s[1] + 0.2)):
                     return False

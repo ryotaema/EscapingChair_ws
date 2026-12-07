@@ -2,8 +2,11 @@
 
   cmd_vel（Twist）        → 左右の速度指令 [mV] にして CMD_DRIVE（50 Hz）．cmd_timeout_s 来なければ 0
   safety/status           ← STATUS の ESTOP・DRIVE_POWER．STATUS が来ていないときは配信しない（behavior が EMERGENCY に入る）
-  ejector/eject（Trigger） 射出の手順（eject_steps）を始める．始められたら，終わるのを待たずに成功を返す
-  ejector/reload（Trigger）装填に戻す手順（reload_steps）．シリンダを端まで縮めてサーボを装填の位置へ，など
+  ejector/eject（Trigger） 射出を始める．始められたら，終わるのを待たずに成功を返す．
+                          押し上げ済みなら eject_steps だけ（すぐ投げる），そうでなければ arm_steps → eject_steps．
+                          arm_after_eject なら，投げてリンクを戻したあと，次に備えて arm_steps まで続ける
+  ejector/arm（Trigger）   押し上げる手順（arm_steps）．座布団を入れたあとに呼べば，次の射出がすぐ投げるだけになる
+  ejector/reload（Trigger）座布団を入れられるようにする手順（reload_steps）．リンクを戻してシリンダを縮める，など
   hw/alarm_reset（Trigger）ドライバのアラーム解除（止まっているときだけ Pico が受け付ける）
   hw/status（String）      STATUS などを JSON で 5 Hz（ログ・表示用）
 
@@ -24,8 +27,10 @@ from . import eject_seq
 from .kinematics import DriveParams, max_speed_mps, twist_to_mv
 from .mcu_link import Link, find_ports
 
-DEFAULT_EJECT = ['servo fire', 'wait 0.3', 'cyl extend 800', 'wait_cyl 2.0']
-DEFAULT_RELOAD = ['cyl retract 0', 'wait_cyl 3.0', 'servo hold']
+# シリンダで座布団を押し上げきってから，サーボでリンクを振って投げる（押し上げきらないと投げられない構造）
+DEFAULT_ARM = ['cyl extend 1500', 'wait_cyl 2.5']
+DEFAULT_EJECT = ['servo fire', 'wait 0.5', 'servo hold', 'wait 0.5']
+DEFAULT_RELOAD = ['servo hold', 'wait 0.5', 'cyl retract 1500', 'wait_cyl 2.5']
 
 
 class HwBridge(Node):
@@ -38,12 +43,13 @@ class HwBridge(Node):
         self.drive = DriveParams(**{f: type(v)(d(f, v).value) for f, v in vars(DriveParams()).items()})
         self.servo_hold_us = d('servo_hold_us', 0).value
         self.servo_fire_us = d('servo_fire_us', 0).value
-        self.eject_lines = list(d('eject_steps', DEFAULT_EJECT).value)
-        self.reload_lines = list(d('reload_steps', DEFAULT_RELOAD).value)
+        self.arm_after_eject = d('arm_after_eject', True).value
         self.home_on_start = d('home_on_start', False).value
         names = {'servo_hold_us': self.servo_hold_us, 'servo_fire_us': self.servo_fire_us}
-        self.eject_steps = self._parse('eject_steps', self.eject_lines, names)
-        self.reload_steps = self._parse('reload_steps', self.reload_lines, names)
+        self.steps = {k: self._parse(f'{k}_steps', list(d(f'{k}_steps', v).value), names)
+                      for k, v in (('arm', DEFAULT_ARM), ('eject', DEFAULT_EJECT), ('reload', DEFAULT_RELOAD))}
+        self.armed = False  # 押し上げきったのを確かめたあと，シリンダを動かしていない
+        self.seq_parts = ()
 
         self.link = None
         self.next_connect = 0.0
@@ -59,8 +65,9 @@ class HwBridge(Node):
         self.safety_pub = self.create_publisher(SafetyStatus, 'safety/status', 10)
         self.status_pub = self.create_publisher(String, 'hw/status', 10)
         self.create_subscription(Twist, 'cmd_vel', self._on_cmd, 10)
-        self.create_service(Trigger, 'ejector/eject', lambda q, r: self._start_seq('eject', self.eject_steps, r))
-        self.create_service(Trigger, 'ejector/reload', lambda q, r: self._start_seq('reload', self.reload_steps, r))
+        self.create_service(Trigger, 'ejector/eject', lambda q, r: self._start_seq(self._eject_parts(), r))
+        self.create_service(Trigger, 'ejector/arm', lambda q, r: self._start_seq(('arm',), r))
+        self.create_service(Trigger, 'ejector/reload', lambda q, r: self._start_seq(('reload',), r))
         self.create_service(Trigger, 'hw/alarm_reset', self._on_alarm_reset)
         self.create_timer(1.0 / self.rate_hz, self._tick)
         self.create_timer(0.2, self._publish_status)
@@ -94,17 +101,18 @@ class HwBridge(Node):
         self.get_logger().info(f'Pico とつながった: {port} {info or "（INFO の応答なし）"}')
         self.connected_once = True
         self.last_flags = None
+        self.armed = False  # つながる前のシリンダの位置は分からない
         if self.servo_hold_us > 0:
             self.link.servo(self.servo_hold_us)  # 起動直後に装填の位置を出す（急に動かないように）
-        if self.home_on_start and self.reload_steps is not None:
-            self.seq, self.seq_name = eject_seq.Sequence(self.reload_steps, self.link), 'reload'
+        if self.home_on_start and self.steps['reload'] is not None:
+            self._begin(('reload',))
 
     def _alive(self):
         if self.link is not None and not self.link.alive:
             self.get_logger().error(f'Pico との通信が切れた: {self.link.error}')
             self.link.close()
             self.link = None
-            self.seq = None
+            self._end('通信が切れた')
         return self.link is not None
 
     # ---------------- 入力 ----------------
@@ -115,10 +123,34 @@ class HwBridge(Node):
     def _status(self):
         return self.link.fresh_status() if self.link else None
 
-    def _start_seq(self, name, steps, res):
+    def _eject_parts(self):
+        parts = ('eject',) if self.armed else ('arm', 'eject')
+        return parts + ('arm',) if self.arm_after_eject else parts
+
+    def _begin(self, parts):
+        self.seq_parts = parts
+        self.seq_name = '+'.join(parts)
+        self.seq = eject_seq.Sequence([st for p in parts for st in self.steps[p]], self.link)
+        self.armed = False  # 終わるまではシリンダの位置を当てにしない
+
+    def _end(self, failed=''):
+        """手順が終わった・止めたとき．押し上げで終わったときだけ押し上げ済みにする"""
+        if self.seq is None:
+            return
+        if failed:
+            self.get_logger().error(f'[{self.seq_name}] 失敗: {failed}（済み: {" / ".join(self.seq.log) or "-"}）')
+        else:
+            self.get_logger().info(f'[{self.seq_name}] 終わった: {" / ".join(self.seq.log)}')
+            cyl = [p for p in self.seq_parts if any(st[0] == 'cyl' for st in self.steps[p])]
+            self.armed = bool(cyl) and cyl[-1] == 'arm'
+        self.seq = None
+
+    def _start_seq(self, parts, res):
         s = self._status()
-        if steps is None:
-            res.success, res.message = False, f'{name}_steps が読めない（hardware.yaml を直す）'
+        name = '+'.join(parts)
+        bad = [p for p in parts if self.steps[p] is None]
+        if bad:
+            res.success, res.message = False, f'{bad[0]}_steps が読めない（hardware.yaml を直す）'
         elif s is None:
             res.success, res.message = False, 'Pico と通信していない'
         elif 'ESTOP' in s['state'] or 'DRIVE_POWER' not in s['state']:
@@ -126,7 +158,7 @@ class HwBridge(Node):
         elif self.seq is not None:
             res.success, res.message = False, f'{self.seq_name} の手順を実行中'
         else:
-            self.seq, self.seq_name = eject_seq.Sequence(steps, self.link), name
+            self._begin(parts)
             self.seq.update(s)
             res.success, res.message = True, f'{name} を始めた'
         log = self.get_logger().warn if res.success else self.get_logger().error
@@ -157,13 +189,11 @@ class HwBridge(Node):
 
         s = self.link.fresh_status()
         if self.seq is not None and self.seq.update(s):
-            self.get_logger().info(f'[{self.seq_name}] 終わった: {" / ".join(self.seq.log)}')
-            self.seq = None
+            self._end(self.seq.failed)
         if s is None:
             return  # 配信しない → behavior は safety_lost で EMERGENCY
-        if s['state'] and 'ESTOP' in s['state'] and self.seq is not None:
-            self.get_logger().error(f'[{self.seq_name}] 非常停止で中断')
-            self.seq = None
+        if 'ESTOP' in s['state'] and self.seq is not None:
+            self._end('非常停止で中断')
         msg = SafetyStatus()
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.estop_active = 'ESTOP' in s['state']
@@ -176,7 +206,8 @@ class HwBridge(Node):
 
     def _publish_status(self):
         s = self._status()
-        d = {'connected': self.link is not None, 'mv': self.mv, 'sequence': self.seq_name if self.seq else ''}
+        d = {'connected': self.link is not None, 'mv': self.mv, 'sequence': self.seq_name if self.seq else '',
+             'armed': self.armed}
         if s:
             d.update(s)
         self.status_pub.publish(String(data=json.dumps(d)))

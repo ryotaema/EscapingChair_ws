@@ -90,15 +90,25 @@ python3 host/chair_gui.py
 - 実機がなくても操作は試せる：`python3 host/fake_pico.py` で偽の Pico を立て，表示されたポート（`/dev/pts/N`）に接続する．
 
 ## 6. サーボ・シリンダの位置と射出の手順を決める
+射出は，シリンダで座布団を押し上げきってから，サーボでリンクを振って投げる（押し上げきらないと投げられない構造）．
 サーボは絶対位置で動く（パルス幅 500〜2500 µs で約 270°）ので，「0 点」は装填の位置と射出の位置のパルス幅を決めること．
 シリンダは位置を測るものがないので，端まで縮めたところを 0 とし，伸ばす量は時間で決める．
 
 1. **シリンダの 0 点**：シリンダのタブで「端まで縮める（0 点）」．縮んで端で止まれば，推定位置が 0 になる．
-2. **シリンダの伸ばす量**：時間を変えて「伸ばす」→ 定規で測り，「端まで縮める」で戻す．座布団を押し出すのに要る時間を決める（約 100 mm/s．速さを下げると遅くなる）．
+2. **押し上げきる時間**：座布団を載せて「伸ばす」で端まで伸ばし，止まるまでの時間を測る（約 100 mm/s，全ストローク約 1 秒．座布団の重さで遅くなる）．
+   押し上げの手順の `cyl extend` はそれより長い時間にする．端に着くとシリンダが自分で止まり，Pico は指令の時間が過ぎると止まったとみなす．
 3. **サーボの位置**：ホーンを機構から外して 1500 µs を出し，ホーンを付ける．サーボのタブでスライダーを少しずつ動かし（「動かしながら送る」），
-   装填の位置で「装填の位置：今の値にする」，射出の位置で「射出の位置：今の値にする」．「そこへ動かす」で行き来して確かめる．
-4. **射出の手順**：「設定・射出」タブに 1 行 1 動作で書き，「この手順を実行」で試す．順番と時間はハード班と決める．書き方はタブの下にある
-   （`servo fire`，`cyl extend 800`，`wait 0.3`，`wait_cyl 2.0` など）．装填に戻す手順も同じように書いて試す．
+   リンクを戻した位置で「装填の位置：今の値にする」，振り切った位置で「射出の位置：今の値にする」．「そこへ動かす」で行き来して確かめる．
+4. **射出の手順**：「設定・射出」タブに 1 行 1 動作で書き，「この手順を実行」で試す．時間はハード班と決める．書き方はタブの下にある．
+
+   | 手順 | 仮の中身 | いつ実行するか |
+   |---|---|---|
+   | ① 押し上げきる（`arm_steps`） | `cyl extend 1500` → `wait_cyl 2.5` | 押し上げていないときの射出の前．`arm_after_eject` なら投げたあとにも |
+   | ② 投げてリンクを戻す（`eject_steps`） | `servo fire` → `wait 0.5` → `servo hold` → `wait 0.5` | 射出 |
+   | 座布団を入れられるようにする（`reload_steps`） | `servo hold` → `wait 0.5` → `cyl retract 1500` → `wait_cyl 2.5` | 手で呼んだとき |
+
+   ① の `wait_cyl` の秒数までにシリンダが止まらなければ（押し上げきれていなければ），② に進まず失敗で止まる．
+   「①→② を続けて実行」で，押し上げていないときの射出を試せる．
 5. **前進の符号・校正**：自動テストの「走行 L / R」「指令と回転数（校正）」．符号は走行タブ，傾き・切片は「設定・射出」タブに入る．
 6. 「hardware.yaml に保存」．コメントは残り，値だけ書き換わる．hw_bridge に反映するには
    `colcon build --base-paths src --packages-select chair_bringup`（`--symlink-install` でビルドしていれば不要）．
@@ -107,7 +117,10 @@ python3 host/chair_gui.py
 
 ## 7. ROS から一連の動作を試す
 `chair_hw` の `hw_bridge` が，behavior の `cmd_vel` を左右の指令にして Pico に送り，Pico の非常停止の状態を `safety/status` にして返す．
-射出（`ejector/eject`）は「設定・射出」タブで決めた手順を実行する．
+射出（`ejector/eject`）は「設定・射出」タブで決めた手順を実行する．hw_bridge は押し上げきったか（① が最後まで通り，そのあとシリンダを動かしていないか）を覚えていて，
+- 押し上げきっていれば ② だけ（すぐ投げる）．
+- そうでなければ ① → ②．起動直後と，座布団を入れられるようにした（`ejector/reload`）あとはこちら．押し上げの時間だけ投げるのが遅れる．
+- `arm_after_eject: true` なら，投げてリンクを戻したあとに ① まで続け，次の射出に備える．
 
 ```bash
 colcon build --base-paths src && source install/setup.bash
@@ -117,12 +130,14 @@ ros2 launch chair_bringup robot.launch.py perception:=fake scenario:=sit_failed 
 ros2 launch chair_bringup robot.launch.py
 ros2 service call /behavior/auto std_srvs/srv/Trigger      # AUTO 開始
 ros2 service call /behavior/manual std_srvs/srv/Trigger    # 止める（MANUAL）
-ros2 service call /ejector/reload std_srvs/srv/Trigger     # 装填に戻す手順（MANUAL で座布団を入れるとき）
+ros2 service call /ejector/reload std_srvs/srv/Trigger     # 座布団を入れられるようにする（MANUAL で）
+ros2 service call /ejector/arm std_srvs/srv/Trigger        # 入れたら押し上げておく（次の射出がすぐ投げるだけになる）
 ros2 service call /behavior/reload std_srvs/srv/Trigger    # 座布団を入れたことを behavior に伝える（MANUAL のときだけ）
-ros2 topic echo /hw/status                                 # Pico の状態（JSON）
+ros2 topic echo /hw/status                                 # Pico の状態（JSON．armed = 押し上げ済み）
 ```
 - 非常停止を押すと behavior は EMERGENCY に入り，ボタンを戻しても `/behavior/reset` までは動かない．USB が抜けたときも EMERGENCY に入る（hw_bridge は 1 秒ごとにつなぎ直す）．
 - サーボの位置が決まっていない（0）と，射出は失敗し，逃げるのも途中でやめる（behavior の決まり：座布団なしでは逃げない）．
+- 押し上げが失敗したとき（① で止まらない）は投げないが，`ejector/eject` は始めた時点で成功を返しているので，behavior は射出済みとして扱う．hw_bridge のログに失敗が出る．
 - hw_bridge は起動したときに，サーボに装填の位置を出す（`servo_hold_us` が 0 のときは出さない）．
 
 ## 8. 決まった値をソフトに入れる

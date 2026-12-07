@@ -63,7 +63,8 @@ Pico のファームの書き込みと配線・動作の確認は [firmware/chai
 ros2 launch chair_bringup robot.launch.py                       # カメラで認識．起動直後は MANUAL（動かない）
 ros2 service call /behavior/auto std_srvs/srv/Trigger          # AUTO 開始
 ros2 launch chair_bringup robot.launch.py perception:=fake scenario:=sit_failed autostart:=true  # 筋書きで一連の動作（車輪を浮かせて）
-ros2 service call /ejector/reload std_srvs/srv/Trigger         # 装填の位置に戻す（シリンダを縮めてサーボを装填の位置へ）
+ros2 service call /ejector/reload std_srvs/srv/Trigger         # 座布団を入れられるようにする（リンクを戻してシリンダを縮める）
+ros2 service call /ejector/arm std_srvs/srv/Trigger            # 入れたら押し上げておく（次の射出がすぐ投げるだけになる）
 ```
 
 ## シミュレーション（Gazebo Fortress）

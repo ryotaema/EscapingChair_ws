@@ -697,17 +697,23 @@ class App:
         steps = ttk.Frame(f)
         steps.pack(fill='both', expand=True, pady=(6, 0))
         self.step_text = {}
-        for col, (key, label) in enumerate((('eject_steps', '射出の手順（1 行 1 動作）'), ('reload_steps', '装填に戻す手順'))):
+        for col, (key, label) in enumerate((('arm_steps', '① 押し上げきる'), ('eject_steps', '② 投げてリンクを戻す'),
+                                            ('reload_steps', '座布団を入れられるようにする'))):
             box = ttk.LabelFrame(steps, text=label, padding=4)
             box.grid(row=0, column=col, sticky='nsew', padx=(0, 6))
-            tx = tk.Text(box, height=7, width=34, font=self.mono)
+            tx = tk.Text(box, height=7, width=26, font=self.mono)
             tx.pack(fill='both', expand=True)
             self.step_text[key] = tx
             ttk.Button(box, text='この手順を実行', takefocus=0,
                        command=lambda key=key: self.run_seq(key)).pack(anchor='w', pady=(4, 0))
             steps.columnconfigure(col, weight=1)
+        ttk.Button(f, text='①→② を続けて実行（押し上げていないときの射出）', takefocus=0,
+                   command=lambda: self.run_seq('arm_steps', 'eject_steps')).pack(anchor='w', pady=(4, 0))
         ttk.Label(f, text='servo 1800 / servo fire / servo hold / servo off / cyl extend 600 [速さ%] / cyl retract 0 / '
-                  'cyl stop / wait 0.3 / wait_cyl 2.0（シリンダが止まるまで．最大秒）', foreground='#555').pack(anchor='w', pady=(4, 0))
+                  'cyl stop / wait 0.3 / wait_cyl 2.0（シリンダが止まるまで．その秒数で止まらなければ失敗）',
+                  foreground='#555').pack(anchor='w', pady=(4, 0))
+        ttk.Label(f, text='① は全ストローク（約 1 秒）より長く伸ばして wait_cyl で待つ．押し上げきれずに止まらなければ ② に進まない．',
+                  foreground='#555').pack(anchor='w')
         self.seq_label = ttk.Label(f, text='')
         self.seq_label.pack(anchor='w')
         self.load_hw()
@@ -765,7 +771,7 @@ class App:
         self.seq_label.configure(text=msg)
         self.logline(msg)
 
-    def run_seq(self, key):
+    def run_seq(self, *keys):
         if not (self.link and self.link.alive):
             messagebox.showwarning('未接続', '先に Pico に接続してください')
             return
@@ -774,13 +780,14 @@ class App:
         try:
             values = self._hw_values()
             names = {k: values[k] for k in ('servo_hold_us', 'servo_fire_us')}
-            steps = eject_seq.parse(values[key], names)
+            lines = [ln for k in keys for ln in values[k]]
+            steps = eject_seq.parse(lines, names)
         except ValueError as e:
             messagebox.showerror('手順が読めない', str(e))
             return
         self.seq = eject_seq.Sequence(steps, self)
-        self.seq_name = key
-        self.logline(f'{key} を実行: {" / ".join(values[key])}')
+        self.seq_name = '+'.join(keys)
+        self.logline(f'{self.seq_name} を実行: {" / ".join(lines)}')
 
     # eject_seq.Sequence から呼ばれる
     def servo(self, us):
@@ -1219,9 +1226,10 @@ class App:
 
         if self.seq is not None:
             done = self.seq.update(s)
-            self.seq_label.configure(text=f'{self.seq_name}: ' + ' / '.join(self.seq.log) + ('（終わり）' if done else ' …'))
+            end = f'（失敗: {self.seq.failed}）' if self.seq.failed else '（終わり）' if done else ' …'
+            self.seq_label.configure(text=f'{self.seq_name}: ' + ' / '.join(self.seq.log) + end)
             if done:
-                self.logline(f'{self.seq_name} 終わり')
+                self.logline(f'{self.seq_name} ' + (f'失敗: {self.seq.failed}' if self.seq.failed else '終わり'))
                 self.seq = None
 
         # 電動シリンダの推定位置

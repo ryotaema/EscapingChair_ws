@@ -63,3 +63,29 @@ def test_sequence_runs_in_order_and_waits():
     assert not seq.update({'state': ['CYL_MOVING']})
     t[0] = 1.0
     assert seq.update({'state': []})
+
+
+def test_wait_cyl_fails_and_does_not_fire_if_cylinder_keeps_moving():
+    t = [0.0]
+    act = Act()
+    steps = eject_seq.parse(['cyl extend 1500', 'wait_cyl 2.5', 'servo fire'], {'servo_fire_us': 1800})
+    seq = eject_seq.Sequence(steps, act, clock=lambda: t[0])
+    assert not seq.update({'state': ['CYL_MOVING']})
+    t[0] = 2.0
+    assert not seq.update({'state': ['CYL_MOVING']})
+    t[0] = 2.6
+    assert seq.update({'state': ['CYL_MOVING']})  # 押し上げきれずに止まらない → 失敗
+    assert seq.failed
+    assert ('servo', 1800) not in act.calls  # 投げない
+    assert act.calls[-1] == ('cyl', 'stop', 0, 100)
+
+
+def test_arm_then_fire_when_cylinder_stops_in_time():
+    t = [0.0]
+    act = Act()
+    steps = eject_seq.parse(['cyl extend 1500', 'wait_cyl 2.5', 'servo fire'], {'servo_fire_us': 1800})
+    seq = eject_seq.Sequence(steps, act, clock=lambda: t[0])
+    assert not seq.update({'state': ['CYL_MOVING']})
+    t[0] = 1.6
+    assert seq.update({'state': []})
+    assert not seq.failed and act.calls[-1] == ('servo', 1800)

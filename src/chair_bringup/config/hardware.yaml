@@ -18,9 +18,13 @@ hw_bridge:
     max_mv: 3300
 
     # --- 射出機構 ---
-    servo_hold_us: 0          # 装填の位置 [µs]．0 = 未定（パルスを出さない）．chair_gui.py のサーボのタブで決める
-    servo_fire_us: 0          # 射出の位置 [µs]
-    # 手順の書き方は firmware/chair_fw/host/eject_seq.py．順番と時間はハード班と決める（今は仮）
-    eject_steps: ["servo fire", "wait 0.3", "cyl extend 800", "wait_cyl 2.0"]
-    reload_steps: ["cyl retract 0", "wait_cyl 3.0", "servo hold"]
+    # シリンダで座布団を押し上げきってから，サーボでリンクを振って投げる（押し上げきらないと投げられない構造）
+    servo_hold_us: 0          # 装填の位置（リンクを戻した位置）[µs]．0 = 未定（パルスを出さない）．chair_gui.py のサーボのタブで決める
+    servo_fire_us: 0          # 投げ終わりの位置（リンクを振り切った位置）[µs]
+    # 手順の書き方は firmware/chair_fw/host/eject_seq.py．時間はハード班と決める（今は仮）
+    # 射出：押し上げ済みなら eject_steps だけ，そうでなければ arm_steps → eject_steps
+    arm_steps: ["cyl extend 1500", "wait_cyl 2.5"]   # 押し上げきる（全ストローク約 1 秒より長く伸ばす．止まらなければ投げずに失敗）
+    eject_steps: ["servo fire", "wait 0.5", "servo hold", "wait 0.5"]   # 投げてリンクを戻す
+    arm_after_eject: true     # 投げてリンクを戻したら，続けて arm_steps（次に備えて押し上げておく）
+    reload_steps: ["servo hold", "wait 0.5", "cyl retract 1500", "wait_cyl 2.5"]   # 座布団を入れられるようにする
     home_on_start: false      # true なら，つないだら reload_steps を実行する（シリンダが動くので注意）

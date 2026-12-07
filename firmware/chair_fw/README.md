@@ -14,7 +14,7 @@
 | `host/chair_mcu.py` | PC 側の試験ツール（フレームの符号化は hw_bridge でも使う．`src/chair_hw/chair_hw/` からシンボリックリンクで参照） |
 | `host/wiring_check.py` | 配線後の動作チェック（段 2〜8）を対話で進め，結果を `bench_results/`（git 管理外）に残す |
 | `host/chair_gui.py` | 動作テストの GUI（手動の操作，自動テスト，STATUS の表示と CSV 記録） |
-| `host/eject_seq.py` | 射出・装填に戻す手順（1 行 1 動作）の読み取りと実行．GUI と hw_bridge で共通 |
+| `host/eject_seq.py` | 射出の手順（押し上げ・投げる・座布団を入れられるようにする．1 行 1 動作）の読み取りと実行．GUI と hw_bridge で共通 |
 | `host/mcu_link.py` | 指令を 50 Hz で送り続けて STATUS を受ける通信のスレッド（wiring_check・chair_gui・hw_bridge で共通） |
 | `host/fake_pico.py` | 偽の Pico（pty）．実機なしで GUI と試験ツールを試す |
 | `99-chair-mcu.rules` | udev（`/dev/chair_mcu`） |
