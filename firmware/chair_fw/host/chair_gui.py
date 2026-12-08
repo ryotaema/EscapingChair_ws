@@ -10,6 +10,7 @@
   - サーボのパルス幅，電動シリンダの伸び縮み（推定位置つき），アラーム解除
   - サーボの装填・射出の位置，射出の手順，前進の符号，指令と回転数の関係を決めて hardware.yaml（hw_bridge の設定）に保存
   - 自動テスト: 通信・非常停止・通信断・各モーター・サーボ・シリンダを順に試し，bench_results/ に記録する
+  - 自動運転: robot.launch.py を起動して AUTO を始める・止める（裏方は auto_run.py）
   - STATUS を CSV に記録（加減速の時間を測って sim に入れる用）
 全停止は Esc かスペース，または左下の赤いボタン．ウィンドウを閉じたときも出力を全部止める．
 Pico は CMD_DRIVE が 200 ms 来ないと止まるので，この GUI が裏で 50 Hz の指令を送り続けている．
@@ -21,7 +22,11 @@ import datetime
 import json
 import re
 import os
+import queue
+import signal
+import subprocess
 import sys
+import threading
 import time
 import tkinter as tk
 import tkinter.font as tkfont
@@ -35,6 +40,9 @@ from mcu_link import Link, find_ports  # noqa: E402
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULT_DIR = os.path.normpath(os.path.join(HERE, '..', 'bench_results'))
 HW_YAML = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'src', 'chair_bringup', 'config', 'hardware.yaml'))
+WS_SETUP = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'install', 'setup.bash'))
+AUTO_MODES = {'カメラで人を認識': 'camera', '筋書き: 座ろうとして尻もち': 'sit_failed', '筋書き: フェイント': 'feint'}
+AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
 HW_KEYS = ['servo_hold_us', 'servo_fire_us', 'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m',
            'pulley_ratio', 'gear_ratio', 'max_mv']
 HW_FLOAT = {'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m', 'pulley_ratio', 'gear_ratio'}
@@ -439,6 +447,75 @@ TESTS = [
 ]
 
 
+def port_users(port):
+    """port を開いているほかのプロセスの名前（2 つが同時に Pico に指令を送らないように）"""
+    real = os.path.realpath(port)
+    out = []
+    for pid in filter(str.isdigit, os.listdir('/proc')):
+        if int(pid) == os.getpid():
+            continue
+        try:
+            if any(os.path.realpath(f'/proc/{pid}/fd/{fd}') == real for fd in os.listdir(f'/proc/{pid}/fd')):
+                with open(f'/proc/{pid}/cmdline') as f:
+                    cmd = f.read().replace(chr(0), ' ').strip()
+                if 'fake_pico.py' not in cmd:  # 偽の Pico は自分でポートを開いている
+                    out.append(f'{pid}: {cmd}')
+        except OSError:
+            pass
+    return out
+
+
+class AutoRun:
+    """auto_run.py（robot.launch.py の見張り役）を動かす．GUI が落ちると標準入力が閉じて，向こうが止まる"""
+
+    def __init__(self, port, mode, view):
+        args = ['--port', port, '--mode', mode] + (['--view'] if view else [])
+        self.proc = subprocess.Popen(
+            ['bash', '-c', 'source "$1" && shift && exec python3 -u "$@"', 'bash', WS_SETUP,
+             os.path.join(HERE, 'auto_run.py')] + args,
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
+        os.set_blocking(self.proc.stdin.fileno(), False)
+        self.q = queue.Queue()
+        self.stop_t = None
+        self.state = None
+        self.state_t = 0.0
+        self.hw = None
+        self.hw_t = 0.0
+        threading.Thread(target=self._read, daemon=True).start()
+
+    def _read(self):
+        for raw in self.proc.stdout:
+            line = raw.decode(errors='replace').rstrip()
+            try:
+                d = json.loads(line)
+                if not isinstance(d, dict):
+                    raise ValueError
+            except ValueError:
+                d = {'k': 'log', 'text': line}
+            self.q.put(d)
+
+    @property
+    def alive(self):
+        return self.proc.poll() is None
+
+    def send(self, cmd):
+        try:
+            os.write(self.proc.stdin.fileno(), (cmd + '\n').encode())
+        except (OSError, ValueError):
+            pass
+
+    def stop(self):
+        if self.stop_t is None:
+            self.stop_t = time.monotonic()
+            self.send('stop')
+
+    def kill(self):
+        try:
+            os.killpg(self.proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+
+
 # ======================================================================
 class App:
     def __init__(self, root, port):
@@ -472,6 +549,7 @@ class App:
         self.log_seen = 0
         self.seq = None            # 実行中の射出・装填の手順
         self.seq_name = ''
+        self.auto = None           # 自動運転中の AutoRun
         self.hw_vars = {}
         self.last_tick = time.monotonic()
 
@@ -533,7 +611,8 @@ class App:
         nb = ttk.Notebook(right, takefocus=0)
         nb.pack(fill='both', expand=True)
         for title, fn in (('走行', self._build_drive), ('サーボ', self._build_servo), ('シリンダ', self._build_cyl),
-                          ('自動テスト', self._build_tests), ('設定・射出', self._build_hw), ('ログ', self._build_log)):
+                          ('自動テスト', self._build_tests), ('設定・射出', self._build_hw),
+                          ('自動運転', self._build_auto), ('ログ', self._build_log)):
             f = ttk.Frame(nb, padding=8)
             nb.add(f, text=title)
             fn(f)
@@ -765,7 +844,7 @@ class App:
         except (ValueError, OSError) as e:
             messagebox.showerror('保存できない', str(e))
             return
-        msg = 'hardware.yaml に保存した．hw_bridge に反映するには colcon build --base-paths src --packages-select chair_bringup'
+        msg = 'hardware.yaml に保存した．自動運転（robot.launch.py）を起動し直すと効く'
         if missing:
             msg += f'（ファイルに無い項目: {", ".join(missing)}）'
         self.seq_label.configure(text=msg)
@@ -859,6 +938,35 @@ class App:
         self.tree.tag_configure('OK', background='#c8e6c9')
         self.tree.pack(fill='both', expand=True, pady=(6, 0))
 
+    def _build_auto(self, f):
+        top = ttk.Frame(f)
+        top.pack(fill='x')
+        ttk.Label(top, text='人の認識').pack(side='left')
+        self.auto_mode = tk.StringVar(value=next(iter(AUTO_MODES)))
+        ttk.Combobox(top, textvariable=self.auto_mode, values=list(AUTO_MODES), state='readonly', width=26,
+                     takefocus=0).pack(side='left', padx=4)
+        self.auto_view = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text='カメラの画像を表示', variable=self.auto_view, takefocus=0).pack(side='left', padx=4)
+        self.auto_btn = ttk.Button(top, text='1. 起動', command=self.auto_toggle, takefocus=0)
+        self.auto_btn.pack(side='left', padx=8)
+        ttk.Label(f, text='起動すると Pico との接続を ROS に渡す（まだ走らないが，サーボは装填の位置に動く）．AUTO を押すと自動で動き出す．\n'
+                  '全停止（Esc / Space / 赤いボタン）で ROS ごと終わる．キーはこの画面が手前のときだけ効くので，非常停止ボタンを手元に置く．',
+                  foreground='#555').pack(anchor='w', pady=(4, 6))
+        self.auto_label = tk.Label(f, text='停止中', font=self.big, bg=OFF_COLOR, pady=6)
+        self.auto_label.pack(fill='x')
+        self.auto_sub = ttk.Label(f, text='')
+        self.auto_sub.pack(anchor='w', pady=(2, 6))
+        row = ttk.Frame(f)
+        row.pack(fill='x')
+        self.auto_btns = {}
+        for text, cmd in (('2. AUTO 開始', 'auto'), ('MANUAL に戻す', 'manual'), ('非常停止から復帰', 'reset'),
+                          ('装填の位置に戻す', 'ejector_reload'), ('座布団を入れた', 'reload')):
+            b = ttk.Button(row, text=text, command=lambda cmd=cmd: self.auto_cmd(cmd), takefocus=0, state='disabled')
+            b.pack(side='left', padx=2)
+            self.auto_btns[cmd] = b
+        self.auto_log = tk.Text(f, height=12, font=self.mono, state='disabled', wrap='none')
+        self.auto_log.pack(fill='both', expand=True, pady=(6, 0))
+
     def _build_log(self, f):
         self.log = tk.Text(f, height=20, font=self.mono, state='disabled')
         self.log.pack(fill='both', expand=True)
@@ -870,6 +978,9 @@ class App:
             self.port_var.set(self.port_box['values'][0])
 
     def toggle_connect(self):
+        if self.auto:
+            messagebox.showwarning('自動運転中', '先に「自動運転」タブで終了してください')
+            return
         if self.link:
             self.disconnect()
             return
@@ -917,6 +1028,8 @@ class App:
             self.link.servo(0)
             self.cyl_dir = 0
             self.servo_sent = 0
+        if self.auto:
+            self.auto.stop()
         self.logline('全停止')
         return 'break'
 
@@ -961,6 +1074,9 @@ class App:
         self.hold_until = time.monotonic() + float(self.cfg['hold_s'])
 
     def alarm_reset(self):
+        if self.auto:
+            self.auto.send('alarm_reset')
+            return
         if self.link and self.link.alive:
             self.link.alarm_reset()
             self.logline('アラーム解除を送った（4 台とも止まっているときだけ受け付ける）')
@@ -1157,6 +1273,120 @@ class App:
             self.csv_btn.configure(text='CSV 記録開始')
             self.logline('CSV 記録停止')
 
+    # ---------------- 自動運転 ----------------
+    def auto_toggle(self):
+        if self.auto:
+            self.auto.stop()
+            return
+        port = self.port_var.get().strip()
+        if not port or not os.path.exists(port):
+            messagebox.showwarning('Pico が無い', f'ポート {port or "（未選択）"} がありません．USB を確かめて「再検索」を押してください')
+            return
+        if not os.path.exists(WS_SETUP):
+            messagebox.showerror('起動できない', f'{WS_SETUP} がありません．先に colcon build --base-paths src --symlink-install')
+            return
+        if not self._auto_check_hw():
+            return
+        self.stop_all()
+        self.disconnect()
+        users = port_users(port)
+        if users:
+            messagebox.showerror('起動できない', 'ほかのプログラムが Pico を使っています:\n' + '\n'.join(users))
+            return
+        self.hist.clear()
+        self.cfg['port'] = port
+        self.auto = AutoRun(port, AUTO_MODES[self.auto_mode.get()], self.auto_view.get())
+        self.auto_btn.configure(text='終了')
+        self.conn_label.configure(text='自動運転（ROS が接続）', bg='#1e88e5', fg='white')
+        self.logline(f'自動運転を起動: {self.auto_mode.get()}')
+
+    def _auto_check_hw(self):
+        """画面の設定と hardware.yaml（ROS が読む）の違い，サーボの位置を確かめる．起動してよければ True"""
+        try:
+            values, saved = self._hw_values(), read_hw_yaml()
+        except (ValueError, OSError) as e:
+            messagebox.showerror('設定が読めない', str(e))
+            return False
+        diff = [k for k in values if values[k] != saved.get(k)]
+        if diff:
+            ans = messagebox.askyesnocancel('設定が保存されていない', '画面の値が hardware.yaml と違います:\n' + ', '.join(diff)
+                                            + '\n\n保存してから起動しますか？（いいえ = 保存してある値で起動）')
+            if ans is None:
+                return False
+            if ans:
+                self.save_hw()
+                saved = values
+        if not (saved.get('servo_hold_us') and saved.get('servo_fire_us')):
+            return messagebox.askokcancel('サーボの位置が未定', 'サーボの装填・射出の位置が決まっていないので，射出に失敗し，逃げるのも途中でやめます．\n'
+                                          'このまま起動しますか？')
+        return True
+
+    def auto_cmd(self, cmd):
+        if self.auto:
+            self.auto.send(cmd)
+            self.logline(f'自動運転: {cmd}')
+
+    def _auto_logline(self, text):
+        t = self.auto_log
+        t.configure(state='normal')
+        t.insert('end', text + '\n')
+        t.delete('1.0', f'end-{500}l')  # 最後の 500 行だけ残す
+        t.see('end')
+        t.configure(state='disabled')
+
+    def _tick_auto(self, now):
+        a = self.auto
+        a.send('ping')
+        alive = a.alive
+        while not a.q.empty():
+            d = a.q.get()
+            if d.get('k') == 'log':
+                self._auto_logline(d['text'])
+            elif d.get('k') == 'state':
+                a.state, a.state_t = d, now
+            elif d.get('k') == 'hw':
+                a.hw, a.hw_t = d['s'], now
+                if 'rpm' in a.hw:
+                    self.hist.append((now, a.hw['rpm'][0], a.hw['rpm'][1], *a.hw['mv']))
+        if a.stop_t and alive and now - a.stop_t > AUTO_KILL_S:
+            a.kill()
+        if not alive:
+            self._auto_end()
+            return
+        s = a.hw if a.hw and now - a.hw_t < 1.0 and 'state' in a.hw else None
+        self._show_status(s)
+        st = a.state if a.state and now - a.state_t < 1.0 else None
+        parts = st['path'].split('/') if st else []
+        if a.stop_t:
+            text, color = '終了しています…', '#fb8c00'
+        elif st is None:
+            text, color = '起動しています…' if a.state is None else '状態が届かない', '#fdd835'
+        elif 'EMERGENCY' in parts:
+            text, color = 'EMERGENCY（非常停止・通信断）', '#e53935'
+        elif 'AUTO' in parts:
+            text, color = f"AUTO : {st['state']}", '#43a047'
+        else:
+            text, color = st['state'], '#90caf9'
+        self.auto_label.configure(text=text, bg=color)
+        self.auto_sub.configure(text=f"{st['t']:.1f} 秒　直近の遷移: {st['last'] or '-'}　座布団: {'射出済み' if st['ejected'] else 'あり'}"
+                                + ('' if s else '　【Pico と通信していない】') if st else '')
+        run = bool(st) and not a.stop_t
+        for cmd, where in (('auto', 'MANUAL'), ('manual', 'AUTO'), ('reset', 'EMERGENCY'),
+                           ('ejector_reload', 'MANUAL'), ('reload', 'MANUAL')):
+            ok = run and where in parts and (s is not None or cmd in ('manual', 'reload'))
+            self.auto_btns[cmd].configure(state='normal' if ok else 'disabled')
+
+    def _auto_end(self):
+        self.auto = None
+        self.auto_btn.configure(text='1. 起動')
+        self.auto_label.configure(text='停止中', bg=OFF_COLOR)
+        self.auto_sub.configure(text='')
+        for b in self.auto_btns.values():
+            b.configure(state='disabled')
+        self._show_status(None)
+        self.conn_label.configure(text='未接続', bg=OFF_COLOR, fg='black')
+        self.logline('自動運転を終了（手動で動かすには「接続」）')
+
     # ---------------- 周期処理 ----------------
     def tick(self):
         try:
@@ -1175,6 +1405,10 @@ class App:
             self.disconnect()
             self.conn_label.configure(text='切れた', bg='#e53935', fg='white')
             messagebox.showerror('通信が切れた', f'{err}\nUSB を確かめて，もう一度「接続」を押してください')
+            return
+        if self.auto:
+            self._tick_auto(now)
+            self._draw_graph()
             return
         if not link:
             return
@@ -1205,21 +1439,9 @@ class App:
         self.conn_label.configure(text='受信中' if ok else 'STATUS なし', bg='#43a047' if ok else '#fb8c00', fg='white')
         if link.info:
             self.info_label.configure(text=link.info)
-        for name in cm.STATE_BITS:
-            on = ok and name in s['state']
-            self.lamps[name].configure(bg=STATE_COLORS[name] if on else OFF_COLOR)
-        for name in cm.MOTORS[:2]:
-            on = ok and name in s['alarm']
-            self.lamps['ALM_' + name].configure(bg='#e53935' if on else OFF_COLOR)
         v = self.vals
+        self._show_status(s)
         if ok:
-            v['v_sw'].configure(text=f"{s['v_drv_sw_mv'] / 1000:6.2f} V")
-            v['v_bat'].configure(text=f"{s['v_drv_bat_mv'] / 1000:6.2f} V")
-            v['v_ctrl'].configure(text=f"{s['v_ctrl_mv'] / 1000:6.2f} V")
-            v['rpm'].configure(text=f"{s['rpm'][0]:+5d} / {s['rpm'][1]:+5d}")
-            v['count'].configure(text=f"{s['count'][0]} / {s['count'][1]}")
-            v['rxerr'].configure(text=str(s['rx_errors']))
-            v['t'].configure(text=f"{s['t_ms'] / 1000:.1f} s")
             self.hist.append((now, s['rpm'][0], s['rpm'][1], link.l, link.r))
         v['cmd'].configure(text=f'{link.l:+5d} / {link.r:+5d}' + (' B' if link.brake else ''))
         v['hz'].configure(text=f'{link.status_hz()} Hz')
@@ -1248,6 +1470,24 @@ class App:
             self.logline('Pico: ' + link.logs[self.log_seen])
             self.log_seen += 1
         self._draw_graph()
+
+    def _show_status(self, s):
+        ok = s is not None
+        for name in cm.STATE_BITS:
+            on = ok and name in s['state']
+            self.lamps[name].configure(bg=STATE_COLORS[name] if on else OFF_COLOR)
+        for name in cm.MOTORS[:2]:
+            on = ok and name in s['alarm']
+            self.lamps['ALM_' + name].configure(bg='#e53935' if on else OFF_COLOR)
+        v = self.vals
+        if ok:
+            v['v_sw'].configure(text=f"{s['v_drv_sw_mv'] / 1000:6.2f} V")
+            v['v_bat'].configure(text=f"{s['v_drv_bat_mv'] / 1000:6.2f} V")
+            v['v_ctrl'].configure(text=f"{s['v_ctrl_mv'] / 1000:6.2f} V")
+            v['rpm'].configure(text=f"{s['rpm'][0]:+5d} / {s['rpm'][1]:+5d}")
+            v['count'].configure(text=f"{s['count'][0]} / {s['count'][1]}")
+            v['rxerr'].configure(text=str(s['rx_errors']))
+            v['t'].configure(text=f"{s['t_ms'] / 1000:.1f} s")
 
     def _draw_cyl(self):
         tag = '' if self.cyl_zeroed else '（0 点未合わせ）'
@@ -1294,6 +1534,8 @@ class App:
     def on_close(self):
         save_config(self.cfg)
         self.disconnect()
+        if self.auto:  # 標準入力が閉じると，auto_run.py が ROS ごと止めて終わる
+            self.auto.stop()
         self.root.destroy()
 
 

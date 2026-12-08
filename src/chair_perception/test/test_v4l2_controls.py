@@ -10,6 +10,7 @@ def test_parse_accepts_commas_and_spaces():
 def test_device_path_only_for_webcams():
     assert device_path("0") == "/dev/video0"
     assert device_path("/dev/video2") == "/dev/video2"
+    assert device_path("/dev/v4l/by-id/x-index0") == "/dev/v4l/by-id/x-index0"
     assert device_path("clip.mp4") is None
     assert device_path("sim") is None
 

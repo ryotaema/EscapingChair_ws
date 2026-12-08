@@ -1,6 +1,6 @@
 """実機：behavior ＋ hw_bridge（Pico）＋ 認識．
 
-  ros2 launch chair_bringup robot.launch.py                              # カメラ /dev/video0 で認識
+  ros2 launch chair_bringup robot.launch.py                              # 前カメラで認識（歪み補正あり）
   ros2 launch chair_bringup robot.launch.py perception:=fake             # 認識はキーボード（別端末で fake_perception）
   ros2 launch chair_bringup robot.launch.py perception:=fake scenario:=sit_failed autostart:=true
                                                                          # 決めた筋書きで一連の動作を試す（車輪を浮かせて）
@@ -8,6 +8,7 @@
                                                                          # 偽の Pico（firmware/chair_fw/host/fake_pico.py）で
 起動直後は MANUAL（動かない）．AUTO にするには ros2 service call /behavior/auto std_srvs/srv/Trigger
 カメラの引数（source，width，calibration など）は perception.launch.py にそのまま渡す．
+既定は前カメラ（source:=front）と同梱のキャリブレーション．補正しないときは calibration:=none．
 """
 import os
 
@@ -68,7 +69,8 @@ def generate_launch_description():
         DeclareLaunchArgument("autostart", default_value="false", description="true なら起動してすぐ AUTO"),
         DeclareLaunchArgument("behavior", default_value="", description="behavior のパラメータの上書き．\"名前:値;名前:値\""),
     ]
-    defaults = {"source": "0", "hfov": "68.0", "width": "640", "height": "480", "rotate": "0", "view": "false"}
+    calib = os.path.join(get_package_share_directory("chair_bringup"), "config", "innomaker_u20cam_640x480.yaml")
+    defaults = {"source": "front", "calibration": calib, "hfov": "68.0", "width": "640", "height": "480", "rotate": "0", "view": "false"}
     for k in PERCEPTION_ARGS:
         args.append(DeclareLaunchArgument(k, default_value=defaults.get(k, ""), description="perception.launch.py に渡す"))
     return LaunchDescription(args + [OpaqueFunction(function=_setup)])

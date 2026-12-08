@@ -75,7 +75,7 @@ def _setup(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("source", default_value="0",
-                              description="Webカメラ番号 / デバイス / 動画ファイル / 画像フォルダ / sim"),
+                              description="front（前カメラを名前で探す） / Webカメラ番号 / デバイス / 動画ファイル / 画像フォルダ / sim"),
         DeclareLaunchArgument("hfov", default_value="68.0",
                               description="カメラの水平画角 [deg]（回す前．calibration が無いときの CameraInfo 用．前カメラの 640x480 は 68°）"),
         DeclareLaunchArgument("width", default_value="640", description="Webカメラから取る画像の幅（回す前）"),

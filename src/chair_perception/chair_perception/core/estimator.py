@@ -1,7 +1,7 @@
 """画像 → 人ごとの関節（COCO 17 点）。rtmlib（Apache-2.0）の ONNX モデルを onnxruntime で動かす。
 
 モデルの選定理由は docs/perception.md の冒頭．
-  rtmo_s / rtmo_m / rtmo_l             : 1 段式（人数が増えても処理時間がほぼ一定）
+  rtmo_t / rtmo_s / rtmo_m / rtmo_l    : 1 段式（人数が増えても処理時間がほぼ一定．rtmo_t は入力が 416x416 で CPU 向け）
   topdown_s（YOLOX-tiny + RTMPose-s）   : 2 段式（人を切り出してから関節を推定）
   topdown_m（YOLOX-m + RTMPose-m）
 重みは初回に ~/.cache/rtmlib へダウンロードされる。オフラインの PC では model_path に .onnx を指定する。
@@ -12,10 +12,12 @@ import numpy as np
 
 _BASE = "https://download.openmmlab.com/mmpose/v1/projects/"
 MODELS = {
+    "rtmo_t": _BASE + "rtmo/onnx_sdk/rtmo-t_8xb32-600e_body7-416x416-f48f75cb_20231219.zip",
     "rtmo_s": _BASE + "rtmo/onnx_sdk/rtmo-s_8xb32-600e_body7-640x640-dac2bf74_20231211.zip",
     "rtmo_m": _BASE + "rtmo/onnx_sdk/rtmo-m_16xb16-600e_body7-640x640-39e78cc4_20231211.zip",
     "rtmo_l": _BASE + "rtmo/onnx_sdk/rtmo-l_16xb16-600e_body7-640x640-b37118ce_20231211.zip",
 }
+_INPUT_SIZE = {"rtmo_t": (416, 416)}  # 書いていないものは 640x640
 _TOPDOWN = {
     "topdown_s": ((_BASE + "rtmposev1/onnx_sdk/yolox_tiny_8xb8-300e_humanart-6f3252f9.zip", (416, 416)),
                   _BASE + "rtmposev1/onnx_sdk/rtmpose-s_simcc-body7_pt-body7_420e-256x192-acd4a1ef_20230504.zip"),
@@ -25,9 +27,22 @@ _TOPDOWN = {
 AVAILABLE = sorted(MODELS) + sorted(_TOPDOWN)
 
 
+def _auto_device() -> str:
+    """NVIDIA の GPU と，CUDA の使える onnxruntime の両方があれば cuda，なければ cpu"""
+    import os
+    import onnxruntime
+    gpu = os.path.exists("/proc/driver/nvidia/version") or os.path.exists("/dev/nvidia0")
+    return "cuda" if gpu and "CUDAExecutionProvider" in onnxruntime.get_available_providers() else "cpu"
+
+
 class PoseEstimator:
     def __init__(self, model: str = "rtmo_s", device: str = "cuda", score_thr: float = 0.3,
                  model_path: str = ""):
+        if device == "auto":
+            device = _auto_device()
+        if model == "auto":  # CPU では rtmo_s だと約 9 fps しか出ない
+            model = "rtmo_s" if device.startswith("cuda") else "rtmo_t"
+        self.device = device
         if device.startswith("cuda"):
             import onnxruntime
             if hasattr(onnxruntime, "preload_dlls"):
@@ -35,7 +50,7 @@ class PoseEstimator:
         self.model = model
         if model in MODELS:
             from rtmlib import RTMO
-            self._rtmo = RTMO(model_path or MODELS[model], model_input_size=(640, 640),
+            self._rtmo = RTMO(model_path or MODELS[model], model_input_size=_INPUT_SIZE.get(model, (640, 640)),
                               backend="onnxruntime", device=device, score_thr=score_thr)
             self._det = None
         elif model in _TOPDOWN:

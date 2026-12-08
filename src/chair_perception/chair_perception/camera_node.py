@@ -1,6 +1,7 @@
 """Webカメラ・動画ファイル・画像フォルダを sim のカメラと同じトピックで送る。
 
-  source: 0 / /dev/video0  → Webカメラ
+  source: front            → 前カメラ（Innomaker U20CAM）を名前で探す．番号が変わっても，内蔵カメラと間違えない
+          0 / /dev/video0  → Webカメラ
           xxx.mp4          → 動画ファイル（元の fps で再生、loop で繰り返し）
           フォルダ          → 中の画像を名前順に fps で送る
 出力  front_camera/image_raw (bgr8), front_camera/camera_info
@@ -35,6 +36,7 @@ from . import v4l2_controls
 from .core.camera import normalize_rotation, rotate_image, rotate_intrinsics
 from .ros_convert import bgr_to_image
 
+FRONT_CAMERA_GLOB = "/dev/v4l/by-id/*Innomaker-U20CAM*-video-index0"
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".bmp")
 
 
@@ -42,7 +44,7 @@ class CameraNode(Node):
     def __init__(self):
         super().__init__("camera")
         p = self.declare_parameter
-        self.source = str(p("source", "0").value)
+        self.source = resolve_source(str(p("source", "0").value))
         self.width = p("width", 640).value
         self.height = p("height", 480).value
         fps = p("fps", 30.0).value
@@ -164,9 +166,19 @@ class CameraNode(Node):
                                       f"この解像度でキャリブレーションし直す{hint}")
 
 
+def resolve_source(source: str) -> str:
+    """"front" → 前カメラのデバイス．見つからなければ RuntimeError（別のカメラで代用しない）"""
+    if source != "front":
+        return source
+    found = sorted(glob.glob(FRONT_CAMERA_GLOB))
+    if len(found) != 1:
+        raise RuntimeError(f"前カメラが{'見つからない' if not found else '複数ある'}（{FRONT_CAMERA_GLOB}）: {found}")
+    return found[0]
+
+
 def load_calibration(path: str) -> dict | None:
     """camera_calibration 形式の YAML → {k, d, model, size, path}"""
-    if not path:
+    if not path or path == "none":
         return None
     doc = yaml.safe_load(open(os.path.expanduser(path)))
     return {"k": [float(x) for x in doc["camera_matrix"]["data"]],

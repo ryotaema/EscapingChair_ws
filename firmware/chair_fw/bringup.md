@@ -69,6 +69,7 @@ python3 host/chair_gui.py
 | シリンダ | 時間と速さを決めて伸ばす・縮める．「端まで縮める」で 0 点を合わせ，推定位置を表示する |
 | 自動テスト | 下の表の項目を順に試し，`bench_results/motion_test_*.md` に記録する．目で見る項目は「はい / いいえ」で答える |
 | 設定・射出 | hw_bridge の設定（`src/chair_bringup/config/hardware.yaml`）を読んで書く．射出・装填に戻す手順を試す |
+| 自動運転 | `robot.launch.py` を起動し（Pico との接続は ROS に渡す），AUTO 開始・MANUAL に戻すなどを操作する．全停止で ROS ごと終わる．先に 7 の準備（ビルド）がいる |
 | ログ | 送った操作，Pico からの LOG |
 
 自動テストの項目：
@@ -85,7 +86,7 @@ python3 host/chair_gui.py
 | 電動シリンダ | 端まで縮めて止まる，500 ms で約 5 cm 伸び縮みする |
 | 指令と回転数（校正） | 左右を 4 段の指令で回し，mv = 傾き × rpm ＋ 切片 を求めて「設定・射出」タブに入れる |
 
-- 前進の向き：「走行 L / R」で，前進の向きに回らなかったら，走行タブの「前進の符号」を変えてやり直す．符号は `~/.config/chair_gui.json` に残る．
+- 前進の向き：「走行 L / R」で，前進の向きに回らなかったら，走行タブの「前進の符号」を変えてやり直す．符号は「hardware.yaml に保存」で残す（GUI を開くと `hardware.yaml` の値に戻る）．
 - 「CSV 記録開始」を押すと，STATUS を全部 `bench_results/status_*.csv` に記録する（送った指令も入る）．加減速の時間や，指令 [mV] と回転数の関係を測るのに使う．
 - 実機がなくても操作は試せる：`python3 host/fake_pico.py` で偽の Pico を立て，表示されたポート（`/dev/pts/N`）に接続する．
 
@@ -112,6 +113,8 @@ python3 host/chair_gui.py
 5. **前進の符号・校正**：自動テストの「走行 L / R」「指令と回転数（校正）」．符号は走行タブ，傾き・切片は「設定・射出」タブに入る．
 6. 「hardware.yaml に保存」．コメントは残り，値だけ書き換わる．hw_bridge に反映するには
    `colcon build --base-paths src --packages-select chair_bringup`（`--symlink-install` でビルドしていれば不要）．
+
+値がどこに残り，どう反映するかは [docs/tuning.md](../../docs/tuning.md)．
 
 車輪の半径・トレッド・プーリ比は実物を測って「設定・射出」タブに入れる（今は sim と同じ仮の値）．
 

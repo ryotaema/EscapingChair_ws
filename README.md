@@ -4,6 +4,7 @@
 
 - 動作環境: Ubuntu 22.04 / ROS 2 Humble
 - 設計メモ: [docs/architecture.md](docs/architecture.md)
+- 実機の調整と反映のしかた: [docs/tuning.md](docs/tuning.md)
 - 元資料: `material/`（git 管理外。チーム内で別途共有）
 
 ## パッケージ
@@ -40,7 +41,8 @@ python3 -c "import onnxruntime as o; o.preload_dlls(); print(o.get_available_pro
 
 - CUDA / cuDNN は pip の torch（cu12x）と一緒に入るものを使う（`preload_dlls()` が読み込む）。torch がない PC では
   `pip install --user nvidia-cudnn-cu12 nvidia-cublas-cu12 nvidia-cuda-runtime-cu12` などが要る。
-- GPU が使えなければ `device:=cpu`（RTMO-s で約 30 ms / 枚）。
+- 既定（`model: auto`，`device: auto`）では，GPU があれば RTMO-s，なければ CPU で RTMO-t を使う．搭載 PC（i7-1195G7，GPU なし）では
+  RTMO-t が約 40 ms / 枚（約 23 fps），RTMO-s は約 110 ms / 枚（約 9 fps）。GPU のない PC では `onnxruntime-gpu` の代わりに `onnxruntime` でよい。
 - モデルの重みは初回に `~/.cache/rtmlib` へダウンロードされる。
 
 ## 動かす（ハード・カメラなし）
@@ -60,7 +62,7 @@ ros2 service call /behavior/auto std_srvs/srv/Trigger   # 端末3: AUTO 開始
 Pico のファームの書き込みと配線・動作の確認は [firmware/chair_fw/bringup.md](firmware/chair_fw/bringup.md)．
 
 ```bash
-ros2 launch chair_bringup robot.launch.py                       # カメラで認識．起動直後は MANUAL（動かない）
+ros2 launch chair_bringup robot.launch.py                       # 前カメラ（名前で探す）・歪み補正ありで認識．起動直後は MANUAL（動かない）
 ros2 service call /behavior/auto std_srvs/srv/Trigger          # AUTO 開始
 ros2 launch chair_bringup robot.launch.py perception:=fake scenario:=sit_failed autostart:=true  # 筋書きで一連の動作（車輪を浮かせて）
 ros2 service call /ejector/reload std_srvs/srv/Trigger         # 座布団を入れられるようにする（リンクを戻してシリンダを縮める）

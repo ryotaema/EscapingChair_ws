@@ -80,7 +80,10 @@ class CameraModel:
                 u = cv2.fisheye.undistortPoints(src, self._K, self.d[:4], P=self._K)
             else:
                 crit = (cv2.TERM_CRITERIA_COUNT | cv2.TERM_CRITERIA_EPS, 50, 1e-6)
-                u = cv2.undistortPointsIter(src, self._K, self.d, None, self._K, crit)
+                if hasattr(cv2, "undistortPointsIter"):  # OpenCV 4
+                    u = cv2.undistortPointsIter(src, self._K, self.d, None, self._K, crit)
+                else:  # OpenCV 5 で undistortPoints に統合された
+                    u = cv2.undistortPoints(src, self._K, self.d, R=None, P=self._K, criteria=crit)
             out[ok] = u.reshape(-1, 2)
             # 歪みのモデルが有効な範囲を超えると反復が収束しない。戻して元の画素に合わなければ NaN
             back = self._distort_raw(out[ok])

@@ -28,7 +28,7 @@ def device_path(source: str) -> str | None:
     """camera_node の source（"0" や "/dev/video0"）→ デバイスのパス．Webカメラでなければ None"""
     if source.isdigit():
         return f"/dev/video{source}"
-    if source.startswith("/dev/video"):
+    if source.startswith(("/dev/video", "/dev/v4l/")):
         return source
     return None
 

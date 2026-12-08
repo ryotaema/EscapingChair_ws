@@ -42,6 +42,7 @@ class PerceptionNode(Node):
 
         self.get_logger().info(f"姿勢推定モデル {model}（{device}）を読み込み中")
         self.estimator = PoseEstimator(model, device, det_thr, model_path)
+        self.get_logger().info(f"使うモデル: {self.estimator.model}（{self.estimator.device}）")
         self.pipeline: Pipeline | None = None
         self._k = None
         self._dist: tuple[str, list] = ("", [])

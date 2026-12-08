@@ -1,8 +1,8 @@
 # perception ノードのパラメータ。省略した項目は chair_perception/core/params.py・camera.py の既定値。
 perception:
   ros__parameters:
-    model: rtmo_s            # rtmo_s / rtmo_m / rtmo_l / topdown_s / topdown_m
-    device: cuda             # cuda / cpu
+    model: auto              # auto（GPU なら rtmo_s，CPU なら rtmo_t） / rtmo_t / rtmo_s / rtmo_m / rtmo_l / topdown_s / topdown_m
+    device: auto             # auto（GPU があれば cuda，なければ cpu） / cuda / cpu
     detection_score_thr: 0.3
     publish_debug_image: true
 
