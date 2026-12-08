@@ -6,7 +6,7 @@ from chair_hw.kinematics import DriveParams, max_speed_mps, twist_to_mv, wheel_m
 
 def test_forward_uses_signs():
     p = DriveParams(sign_l=1, sign_r=-1)
-    l, r, clipped = twist_to_mv(0.5, 0.0, p)
+    l, r, clipped = twist_to_mv(0.1, 0.0, p)
     assert l > 0 and r < 0 and l == -r and not clipped
 
 
@@ -35,7 +35,9 @@ def test_zero_is_zero_even_with_offset():
 
 
 def test_max_speed():
-    assert max_speed_mps(DriveParams()) > 0.5
+    # 3300 mV / 1.25 = 2640 r/min → ギヤ 1/100 → 26.4 r/min → 半径 0.075 m で約 0.207 m/s
+    p = DriveParams(wheel_radius_m=0.075, gear_ratio=100.0, pulley_ratio=1.0, mv_per_motor_rpm=1.25, max_mv=3300)
+    assert math.isclose(max_speed_mps(p), 2640 / 100 / 60 * 2 * math.pi * 0.075)
 
 
 class Act:

@@ -9,7 +9,7 @@ hw_bridge:
     # --- 走行（差動 2 輪） ---
     wheel_radius_m: 0.0925    # 仮（sim と同じ．実物を測る）
     tread_m: 0.386            # 仮（左右の車輪の中心の間隔）
-    gear_ratio: 5.0
+    gear_ratio: 5.0           # 実物は 100（GFS2G100）．pulley_ratio と組で今の速さに合わせてある．14:40 の向きが分かったら 2 つ一緒に直す
     pulley_ratio: 2.857       # 未定（ギヤの出力軸 → 車輪）
     sign_l: -1                # 前進のときの符号（＋ = CW）．動作テストの「走行 L / R」で決める
     sign_r: 1
