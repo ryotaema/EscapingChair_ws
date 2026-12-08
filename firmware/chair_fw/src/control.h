@@ -15,7 +15,8 @@ enum { M_DRV_L = 0, M_DRV_R = 1, M_SHT_A = 2, M_SHT_B = 3, M_COUNT = 4 };
 #define CTL_DIR_STOP_MS 100       // SPEED がこの時間来なければ「止まった」（方向切り替え用）
 #define CTL_RESET_STOP_MS 200     // アラーム解除を受け付ける条件
 #define CTL_RESET_PULSE_MS 20     // ALARM-RESET を ON にしておく時間
-#define CTL_MV_MAX 3300           // 速度指令の上限（DAC の出力範囲）
+#define CTL_MV_MAX 4700           // 速度指令の上限．BLH は 3000 r/min まで（約 4.7 V）．5 V を超えるとドライバが壊れるおそれ
+#define CTL_INT_VR_MV 3300        // 左右ともこれを超える指令なら，ドライバの内部速度設定器（つまみ）の速さで走る
 #define CTL_SERVO_MIN_US 500
 #define CTL_SERVO_MAX_US 2500
 #define CTL_CYL_GAP_MS 100       // 電動シリンダの向きを変えるときに止めておく時間
@@ -57,6 +58,7 @@ typedef struct {
     bool start[2], run[2], cw[2];  // 走行 L，R
     uint16_t dac_mv[2];
     bool sht_start;                // シューター 2 台共通（RUN/BRAKE は基板で常に ON）
+    bool int_vr;                   // 走行 2 台の INT.VR/EXT（true = つまみの速さ）
     bool alarm_reset;              // 4 台共通
     uint16_t servo_us;             // 0 = パルスを出さない
     bool cyl_in1, cyl_in2;         // 電動シリンダ（TB6643KQ の入力）．片方だけ true = その向きに動かす，両方 = ブレーキ
@@ -67,6 +69,7 @@ typedef struct {
     bool start, cw, dir_changing;
     uint32_t t_start_off;  // START を最後に OFF にした時刻
     uint32_t t_cw;         // CW/CCW を最後に切り替えた時刻
+    uint32_t t_start_on;   // START を最後に ON にした時刻
 } ctl_motor_t;
 
 typedef struct {
@@ -89,6 +92,8 @@ typedef struct {
     uint8_t alarm_bits;
     ctl_motor_t m[2];
     bool sht_start;
+    bool int_vr;
+    uint32_t t_int_vr;     // INT.VR/EXT を最後に切り替えた時刻
     uint32_t t_sht_off;
     uint8_t rst_phase;  // 0 = なし，1 = START OFF 待ち，2 = RESET ON，3 = 後の待ち
     uint32_t t_rst;

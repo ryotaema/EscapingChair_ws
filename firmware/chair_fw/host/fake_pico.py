@@ -50,7 +50,7 @@ class FakePico:
             l, r, flags = struct.unpack('<hhB', p)
             if (l, r) != tuple(self.cmd):
                 print(f'drive L {l:+d} R {r:+d} mV', flush=True)
-            self.cmd = [max(-3300, min(3300, l)), max(-3300, min(3300, r))]
+            self.cmd = [max(-4700, min(4700, l)), max(-4700, min(4700, r))]
             self.brake = bool(flags & 1)
             self.ack = seq
             self.last_cmd = now

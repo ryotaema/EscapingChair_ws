@@ -2,7 +2,7 @@
 """chair_gui.py の「自動運転」タブの裏方．robot.launch.py を起動して見張り，GUI と ROS をつなぐ．
 
 GUI が install/setup.bash を読んだ bash から起動する（手で起動するものではない）．
-  標準入力: 1 行 1 命令．ping / auto / manual / reset / reload / ejector_reload / alarm_reset / stop
+  標準入力: 1 行 1 命令．ping / auto / manual / reset / reload / ejector_reload / ejector_arm / alarm_reset / stop
   標準出力: 1 行 1 つの JSON．{"k": "log" | "state" | "hw", ...}
 次のどれでも robot.launch.py ごと止める（hw_bridge が出力を全部止めて終わる．通信が切れれば Pico も 200 ms で止まる）:
   stop が来た，標準入力が閉じた（GUI が落ちた），ping が PING_TIMEOUT_S 来ない（GUI が固まった），このプロセスが死んだ
@@ -21,7 +21,8 @@ import time
 PING_TIMEOUT_S = 2.0
 DISCOVERY_S = 2.0   # すでに動いている behavior / hw_bridge を探す時間
 SERVICES = {'auto': 'behavior/auto', 'manual': 'behavior/manual', 'reset': 'behavior/reset',
-            'reload': 'behavior/reload', 'ejector_reload': 'ejector/reload', 'alarm_reset': 'hw/alarm_reset'}
+            'reload': 'behavior/reload', 'ejector_reload': 'ejector/reload',
+            'ejector_arm': 'ejector/arm', 'alarm_reset': 'hw/alarm_reset'}
 
 out_q = queue.Queue(maxsize=1000)
 in_q = queue.Queue()

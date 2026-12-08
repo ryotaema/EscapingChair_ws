@@ -202,6 +202,90 @@ static void test_reverse(void) {
     CHECK(s.out.start[0] && !s.out.cw[0]);
 }
 
+// 1 ms ずつ進め，INT.VR/EXT と START の切り替えが 10 ms 以上空いているか見る
+static void run_gap(sim_t *s, int ms) {
+    for (int k = 0; k < ms; k++) {
+        static uint32_t t_start, t_int;
+        ctl_out_t p = s->out;
+        sim_run(s, 1);
+        bool ds = p.start[0] != s->out.start[0] || p.start[1] != s->out.start[1];
+        bool di = p.int_vr != s->out.int_vr;
+        if (ds) CHECK(!di && s->in.now_ms - t_int >= CTL_SWITCH_GAP_MS);
+        if (di) CHECK(!ds && s->in.now_ms - t_start >= CTL_SWITCH_GAP_MS);
+        if (ds) t_start = s->in.now_ms;
+        if (di) t_int = s->in.now_ms;
+    }
+}
+
+static void go_fast(sim_t *s) {
+    drive(s, 0, 0, 0);
+    run_gap(s, 30);
+    for (int k = 0; k < 4; k++) {
+        drive(s, 4000, -4000, 0);
+        run_gap(s, 100);
+    }
+    CHECK(s->out.start[0] && s->out.start[1] && s->out.int_vr);
+}
+
+static void test_int_vr(void) {
+    sim_t s;
+    sim_init(&s);
+    drive(&s, 0, 0, 0);
+    run_gap(&s, 1);
+    drive(&s, 3300, 3300, 0);
+    run_gap(&s, 100);
+    CHECK(s.out.start[0] && s.out.start[1] && !s.out.int_vr);
+    drive(&s, 4000, 3300, 0);  // 片方だけでは切り替えない
+    run_gap(&s, 100);
+    CHECK(!s.out.int_vr);
+
+    go_fast(&s);  // 指令を 0 にする
+    drive(&s, 0, 0, 0);
+    run_gap(&s, 1);
+    CHECK(!s.out.start[0] && !s.out.start[1]);
+    run_gap(&s, 15);
+    CHECK(!s.out.int_vr);
+
+    go_fast(&s);  // すぐ出し直しても START と重ならない
+    drive(&s, 0, 0, 0);
+    run_gap(&s, 1);
+    drive(&s, 1000, -1000, 0);
+    run_gap(&s, 60);
+    CHECK(s.out.start[0] && s.out.start[1] && !s.out.int_vr);
+
+    go_fast(&s);  // 速さだけ下げる
+    drive(&s, 3000, -3000, 0);
+    run_gap(&s, 15);
+    CHECK(s.out.start[0] && !s.out.int_vr);
+
+    go_fast(&s);  // 片方だけ止まってから，その片方を出し直す
+    s.in.alarm[M_DRV_L] = true;
+    run_gap(&s, 1);
+    CHECK(!s.out.start[0]);
+    s.in.alarm[M_DRV_L] = false;
+    run_gap(&s, 60);
+
+    go_fast(&s);  // 瞬時停止
+    drive(&s, 4000, -4000, DRIVE_FLAG_BRAKE);
+    run_gap(&s, 1);
+    CHECK(!s.out.run[0] && !s.out.run[1] && !s.out.start[0]);
+    run_gap(&s, 15);
+    CHECK(!s.out.int_vr);
+
+    go_fast(&s);  // 非常停止
+    s.in.v_sw_mv = 0;
+    run_gap(&s, 1);
+    CHECK(!s.out.start[0] && !s.out.start[1]);
+    run_gap(&s, 15);
+    CHECK(!s.out.int_vr);
+    s.in.v_sw_mv = 24000;
+    run_gap(&s, 1);
+
+    go_fast(&s);  // 通信断
+    run_gap(&s, 250);
+    CHECK(!s.out.start[0] && !s.out.start[1] && !s.out.int_vr);
+}
+
 static void test_brake_and_clamp(void) {
     sim_t s;
     sim_init(&s);
@@ -431,6 +515,7 @@ int main(void) {
     test_wait_zero();
     test_timeout();
     test_reverse();
+    test_int_vr();
     test_brake_and_clamp();
     test_alarm_and_reset();
     test_estop();

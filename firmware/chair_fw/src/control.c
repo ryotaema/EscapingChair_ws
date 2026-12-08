@@ -13,6 +13,7 @@ void ctl_init(ctl_t *c, uint32_t now_ms) {
         c->m[i].t_start_off = now_ms - CTL_SWITCH_GAP_MS;
         c->m[i].t_cw = now_ms - CTL_SWITCH_GAP_MS;
     }
+    c->t_int_vr = now_ms - CTL_SWITCH_GAP_MS;
     c->t_sht_off = now_ms - CTL_SWITCH_GAP_MS;
     c->cyl_t_stop = now_ms - CTL_CYL_BRAKE_MS;  // 起動直後はブレーキにしない
     for (int i = 0; i < M_COUNT; i++) c->last_idle_ms[i] = 0;
@@ -133,8 +134,11 @@ static void step_drive(ctl_t *c, int i, const ctl_in_t *in, bool hold, ctl_out_t
             }
         }
         if (want_cw == m->cw && since(now, m->t_cw) >= CTL_SWITCH_GAP_MS) {
-            // 4. 運転
-            if (set_start(&m->start, &m->t_start_off, true, now)) m->dir_changing = false;
+            // 4. 運転（INT.VR/EXT が ON のまま，または切り替えた直後には始めない）
+            const bool was = m->start;
+            const bool ok = was || (!c->int_vr && since(now, c->t_int_vr) >= CTL_SWITCH_GAP_MS);
+            if (ok && set_start(&m->start, &m->t_start_off, true, now)) m->dir_changing = false;
+            if (m->start && !was) m->t_start_on = now;
         }
     }
     out->start[i] = m->start;
@@ -188,6 +192,20 @@ void ctl_step(ctl_t *c, const ctl_in_t *in, ctl_out_t *out) {
     const bool hold = c->timeout || c->wait_zero || c->estop || resetting;
     step_drive(c, 0, in, hold, out);
     step_drive(c, 1, in, hold, out);
+    // 左右とも DAC で出せる上限を超える指令で，左右とも運転しているときだけつまみの速さにする（片方だけ速くしない）
+    // START などと同時に切り替えず 10 ms 以上空ける（BLH の取扱説明書）．止めるときは START / RUN を先に切る（停止を遅らせない）
+    const bool both = out->start[0] && out->start[1];
+    const bool fast = both && out->dac_mv[0] > CTL_INT_VR_MV && out->dac_mv[1] > CTL_INT_VR_MV;
+    bool gap = since(now, c->t_int_vr) >= CTL_SWITCH_GAP_MS;
+    for (int i = 0; i < 2; i++) {
+        const ctl_motor_t *m = &c->m[i];
+        gap = gap && since(now, m->start ? m->t_start_on : m->t_start_off) >= CTL_SWITCH_GAP_MS;
+    }
+    if (fast != c->int_vr && gap) {
+        c->int_vr = fast;
+        c->t_int_vr = now;
+    }
+    out->int_vr = c->int_vr;
 
     // シューター（2 台共通．どちらかがアラームなら両方止める）
     uint8_t mode = c->shoot_mode;

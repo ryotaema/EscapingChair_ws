@@ -53,7 +53,7 @@ CYL_STROKE_MM = 100.0  # 推定位置の上限の目安
 
 DEFAULTS = {
     'port': '',
-    'limit_mv': 1000,      # 走行の指令の上限（安全のため．0〜3300）
+    'limit_mv': 1000,      # 走行の指令の上限（安全のため．0〜4700）
     'jog_mv': 500,
     'sign_l': 1,           # 前進のときの左右の符号（取り付けの向き．段 7 で決める）
     'sign_r': -1,
@@ -661,7 +661,7 @@ class App:
         top = ttk.Frame(f)
         top.pack(fill='x')
         ttk.Label(top, text='指令の上限 [mV]').pack(side='left')
-        self._spin(top, 'limit_mv', 0, 3300, 100).pack(side='left', padx=(2, 12))
+        self._spin(top, 'limit_mv', 0, 4700, 100).pack(side='left', padx=(2, 12))
         ttk.Label(top, text='前進の符号  L').pack(side='left')
         self.sign_l = tk.IntVar(value=self.cfg['sign_l'])
         self.sign_r = tk.IntVar(value=self.cfg['sign_r'])
@@ -681,7 +681,7 @@ class App:
         sp = ttk.Frame(jog)
         sp.grid(row=0, column=3, rowspan=3, padx=16)
         ttk.Label(sp, text='速さ [mV]').pack()
-        self._spin(sp, 'jog_mv', 0, 3300, 100).pack()
+        self._spin(sp, 'jog_mv', 0, 4700, 100).pack()
         for (rr, cc, text, d) in ((0, 1, '▲ 前進', 'fwd'), (1, 0, '◀ 左旋回', 'left'), (1, 2, '右旋回 ▶', 'right'),
                                   (2, 1, '▼ 後退', 'back')):
             b = tk.Button(jog, text=text, width=10, height=2, takefocus=0)
@@ -698,7 +698,7 @@ class App:
         self.same = tk.BooleanVar(value=False)
         for i, (lab, var) in enumerate((('L [mV]', self.sl_l), ('R [mV]', self.sl_r))):
             ttk.Label(sl, text=lab).grid(row=i, column=0)
-            sc = tk.Scale(sl, from_=-3300, to=3300, resolution=50, orient='horizontal', variable=var, length=420,
+            sc = tk.Scale(sl, from_=-4700, to=4700, resolution=50, orient='horizontal', variable=var, length=420,
                           takefocus=0, command=lambda _v, i=i: self.slider_moved(i))
             sc.grid(row=i, column=1, sticky='ew')
         btns = ttk.Frame(sl)
@@ -711,7 +711,7 @@ class App:
         ttk.Button(btns, text='0 に戻す', command=lambda: (self.sl_l.set(0), self.sl_r.set(0)), takefocus=0).pack(side='left')
         self.hold_label = ttk.Label(btns, text='')
         self.hold_label.pack(side='left', padx=8)
-        ttk.Label(f, text='上限を超える値は上限で切る．Pico は 0〜3300 mV でさらに切る．', foreground='#555').pack(anchor='w', pady=(4, 0))
+        ttk.Label(f, text='上限を超える値は上限で切る．左右とも 3300 mV を超えると，値によらずドライバのつまみの速さで走る（配線したとき）．', foreground='#555').pack(anchor='w', pady=(4, 0))
 
     def _build_servo(self, f):
         self.servo_var = tk.IntVar(value=1500)
@@ -909,7 +909,7 @@ class App:
         ctl = ttk.Frame(f)
         ctl.pack(fill='x', pady=6)
         ttk.Label(ctl, text='走行の試験の指令 [mV]').pack(side='left')
-        self._spin(ctl, 'test_mv', 100, 3300, 100).pack(side='left', padx=(2, 10))
+        self._spin(ctl, 'test_mv', 100, 4700, 100).pack(side='left', padx=(2, 10))
         self.test_btn = ttk.Button(ctl, text='選んだテストを実行', command=self.run_tests, takefocus=0)
         self.test_btn.pack(side='left')
         ttk.Button(ctl, text='中止', command=self.abort_tests, takefocus=0).pack(side='left', padx=4)
@@ -958,10 +958,13 @@ class App:
         self.auto_sub.pack(anchor='w', pady=(2, 6))
         row = ttk.Frame(f)
         row.pack(fill='x')
+        load = ttk.LabelFrame(f, text='座布団の入れ直し（MANUAL のとき．①・③ はシリンダとリンクが動くので手を離して押す）', padding=4)
+        load.pack(fill='x', pady=(6, 0))
         self.auto_btns = {}
         for text, cmd in (('2. AUTO 開始', 'auto'), ('MANUAL に戻す', 'manual'), ('非常停止から復帰', 'reset'),
-                          ('装填の位置に戻す', 'ejector_reload'), ('座布団を入れた', 'reload')):
-            b = ttk.Button(row, text=text, command=lambda cmd=cmd: self.auto_cmd(cmd), takefocus=0, state='disabled')
+                          ('① 座布団を入れられるようにする', 'ejector_reload'), ('② 座布団を入れた', 'reload'),
+                          ('③ 押し上げる', 'ejector_arm')):
+            b = ttk.Button(load if text[0] in '①②③' else row, text=text, command=lambda cmd=cmd: self.auto_cmd(cmd), takefocus=0, state='disabled')
             b.pack(side='left', padx=2)
             self.auto_btns[cmd] = b
         self.auto_log = tk.Text(f, height=12, font=self.mono, state='disabled', wrap='none')
@@ -1369,11 +1372,17 @@ class App:
             text, color = st['state'], '#90caf9'
         self.auto_label.configure(text=text, bg=color)
         self.auto_sub.configure(text=f"{st['t']:.1f} 秒　直近の遷移: {st['last'] or '-'}　座布団: {'射出済み' if st['ejected'] else 'あり'}"
+                                + (f"　押し上げ: {'済み' if s.get('armed') else 'まだ'}" if s else '')
+                                + (f"　【射出機構が動作中: {s['sequence']}】" if s and s.get('sequence') else '')
                                 + ('' if s else '　【Pico と通信していない】') if st else '')
         run = bool(st) and not a.stop_t
         for cmd, where in (('auto', 'MANUAL'), ('manual', 'AUTO'), ('reset', 'EMERGENCY'),
-                           ('ejector_reload', 'MANUAL'), ('reload', 'MANUAL')):
+                           ('ejector_reload', 'MANUAL'), ('reload', 'MANUAL'), ('ejector_arm', 'MANUAL')):
             ok = run and where in parts and (s is not None or cmd in ('manual', 'reload'))
+            if cmd.startswith('ejector_') and s and s.get('sequence'):
+                ok = False  # 前の手順が終わるまで待つ
+            if cmd == 'ejector_arm' and s and s.get('armed'):
+                ok = False
             self.auto_btns[cmd].configure(state='normal' if ok else 'disabled')
 
     def _auto_end(self):

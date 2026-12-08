@@ -42,10 +42,11 @@ static void speed_irq(uint gpio, uint32_t events) {
 static uint16_t g_dac_mv[2] = {0xFFFF, 0xFFFF};  // 最初の hw_apply で必ず書く
 
 static void dac_write(int ch, uint16_t mv) {
-    if (mv > ADC_VREF_MV) mv = ADC_VREF_MV;
-    uint32_t code = ((uint32_t)mv * 4095u + ADC_VREF_MV / 2) / ADC_VREF_MV;
-    // A/B | BUF=0 | GA=1（1 倍）| SHDN=1（動作）| D11..D0
-    uint16_t word = (uint16_t)((ch ? 0x8000u : 0) | 0x2000u | 0x1000u | (code & 0x0FFFu));
+    const uint32_t full = (uint32_t)DAC_VREF_MV * DAC_GAIN;
+    uint32_t code = ((uint32_t)mv * 4095u + full / 2) / full;
+    if (code > 4095u) code = 4095u;
+    // A/B | BUF=0 | GA（1 = 1 倍，0 = 2 倍）| SHDN=1（動作）| D11..D0
+    uint16_t word = (uint16_t)((ch ? 0x8000u : 0) | (DAC_GAIN == 1 ? 0x2000u : 0) | 0x1000u | (code & 0x0FFFu));
     gpio_put(PIN_DAC_CS, 0);
     spi_write16_blocking(DAC_SPI, &word, 1);
     gpio_put(PIN_DAC_CS, 1);  // LDAC は GND なので CS を上げたときに出力が変わる
@@ -162,7 +163,11 @@ void hw_apply(const ctl_out_t *o) {
     gpio_put(PIN_DRV_R_RUN, o->run[1]);
     gpio_put(PIN_DRV_L_START, o->start[0]);
     gpio_put(PIN_DRV_R_START, o->start[1]);
+#if USE_SHOOTER
     gpio_put(PIN_SHT_START, o->sht_start);
+#else
+    gpio_put(PIN_SHT_START, o->int_vr);  // 空いているシューターの START を，走行 2 台の INT.VR/EXT に使う
+#endif
     gpio_put(PIN_ALM_RESET, o->alarm_reset);
     // 伸ばす: IN1 = H，IN2 = L（駆動）と H（ブレーキ）を交互．縮めるはその逆．両方 true はブレーキ
     if (o->cyl_in1 && !o->cyl_in2) {

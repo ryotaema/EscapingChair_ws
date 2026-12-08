@@ -23,6 +23,8 @@
 #define PIN_DAC_SCK 14  // SPI1
 #define PIN_DAC_SDI 15  // SPI1 TX
 #define DAC_SPI spi1
+#define DAC_VREF_MV 3300  // DAC の基準電圧
+#define DAC_GAIN 1        // 1 か 2．2 倍にしても速くならなかった（DAC の電源が 3.3 V と見られる）
 #define DAC_SPI_HZ (10 * 1000 * 1000)  // MCP4922 は 20 MHz まで
 
 #define PIN_SPD_DRV_L 16
@@ -34,7 +36,8 @@
 #define PIN_SERVO 22
 // 基板の JP3 を 2-3（5V，U2-7 で反転）にしたときは 1．PWM の極性を反転して出す
 #define SERVO_INVERT 0
-// シューター（BLH 2 台）をつなぐときは 1．0 ならシューターの ALARM を読まず（常に正常），CMD_SHOOT を無視する
+// シューター（BLH 2 台）をつなぐときは 1．0 ならシューターの ALARM を読まず（常に正常），CMD_SHOOT を無視する．
+// 0 のとき，シューターの START（GP8）は走行 2 台の INT.VR/EXT に使う（1 にするなら，その配線を必ず外す）
 #define USE_SHOOTER 0
 #define PIN_LED 25
 

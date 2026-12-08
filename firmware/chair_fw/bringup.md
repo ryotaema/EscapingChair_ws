@@ -43,7 +43,7 @@ sudo udevadm control --reload && sudo udevadm trigger
 3. 確かめる．
    ```bash
    cd firmware/chair_fw
-   python3 host/chair_mcu.py info        # INFO proto=1 fw=0.1.0
+   python3 host/chair_mcu.py info        # INFO proto=1 fw=0.3.1
    ```
 - ファームを書き直すときは，ファームが動いていれば `picotool load -f build/chair_fw.uf2` でもよい．
 - Pico の LED：点灯 = 通常，ゆっくり点滅 = 通信断か 0 待ち，速い点滅 = アラーム．

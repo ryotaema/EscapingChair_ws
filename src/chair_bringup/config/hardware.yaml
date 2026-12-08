@@ -7,20 +7,20 @@ hw_bridge:
     cmd_timeout_s: 0.3        # cmd_vel がこれより来なければ止める
 
     # --- 走行（差動 2 輪） ---
-    wheel_radius_m: 0.075     # 仮（sim と同じ．実物を測る）
+    wheel_radius_m: 0.0925    # 仮（sim と同じ．実物を測る）
     tread_m: 0.386            # 仮（左右の車輪の中心の間隔）
     gear_ratio: 5.0
-    pulley_ratio: 1.0         # 未定（ギヤの出力軸 → 車輪）
-    sign_l: 1                 # 前進のときの符号（＋ = CW）．動作テストの「走行 L / R」で決める
-    sign_r: -1
-    mv_per_motor_rpm: 1.25    # 仮（BLH は 5 V で約 4000 r/min）．動作テストの「指令と回転数」で測る
+    pulley_ratio: 2.857       # 未定（ギヤの出力軸 → 車輪）
+    sign_l: -1                # 前進のときの符号（＋ = CW）．動作テストの「走行 L / R」で決める
+    sign_r: 1
+    mv_per_motor_rpm: 1.57    # 仮（12/8 の記録 3300 mV で約 2105 r/min の 1 点から）．動作テストの「指令と回転数」で測る
     mv_offset: 0.0
-    max_mv: 3300
+    max_mv: 3300              # DAC の出力範囲（これより上げても Pico が切る）
 
     # --- 射出機構 ---
     # シリンダで座布団を押し上げきってから，サーボでリンクを振って投げる（押し上げきらないと投げられない構造）
-    servo_hold_us: 0          # 装填の位置（リンクを戻した位置）[µs]．0 = 未定（パルスを出さない）．chair_gui.py のサーボのタブで決める
-    servo_fire_us: 0          # 投げ終わりの位置（リンクを振り切った位置）[µs]
+    servo_hold_us: 2100       # 装填の位置（リンクを戻した位置）[µs]．0 = 未定（パルスを出さない）．chair_gui.py のサーボのタブで決める
+    servo_fire_us: 1350       # 投げ終わりの位置（リンクを振り切った位置）[µs]
     # 手順の書き方は firmware/chair_fw/host/eject_seq.py．時間はハード班と決める（今は仮）
     # 射出：押し上げ済みなら eject_steps だけ，そうでなければ arm_steps → eject_steps
     arm_steps: ["cyl extend 1500", "wait_cyl 2.5"]   # 押し上げきる（全ストローク約 1 秒より長く伸ばす．止まらなければ投げずに失敗）

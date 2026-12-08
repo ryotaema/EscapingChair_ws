@@ -17,7 +17,7 @@ add_executable(chair_fw
 )
 target_compile_options(chair_fw PRIVATE -Wall -Wextra)
 target_compile_definitions(chair_fw PRIVATE
-    FW_VERSION="0.1.0"
+    FW_VERSION="0.3.1"
     # USB はバイナリのフレームを流すので改行の変換をしない
     PICO_STDIO_DEFAULT_CRLF=0
     PICO_STDIO_USB_DEFAULT_CRLF=0

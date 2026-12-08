@@ -1,6 +1,6 @@
 # chair_fw（Raspberry Pi Pico のファーム）
 
-基板 chair_ctrl v0 の Pico に書くファーム（v0.1.0）と，PC 側の試験ツール．通信の仕様は [protocol.md](protocol.md)，ピンは [src/board.h](src/board.h)．
+基板 chair_ctrl v0 の Pico に書くファーム（v0.3.1）と，PC 側の試験ツール．通信の仕様は [protocol.md](protocol.md)，ピンは [src/board.h](src/board.h)．
 実機に組み込む順番（書き込み → 配線の確認 → 動作テスト）は [bringup.md](bringup.md)．
 
 ## 構成
@@ -41,7 +41,7 @@ BOOTSEL を押しながら USB をつなぐ → `RPI-RP2` ドライブに `build
 ## 試す（ドライバをつなぐ前に）
 ```bash
 sudo cp 99-chair-mcu.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger
-python3 host/chair_mcu.py info       # INFO proto=1 fw=0.1.0
+python3 host/chair_mcu.py info       # INFO proto=1 fw=0.3.1
 python3 host/chair_mcu.py monitor    # STATUS を表示
 python3 host/chair_mcu.py drive 500 -500 --secs 2
 ```
