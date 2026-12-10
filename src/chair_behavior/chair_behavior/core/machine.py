@@ -173,7 +173,7 @@ class StepResult:
 class ChairBehavior:
     """入力を受け取り、step() ごとに状態を進めて走行指令を返す。ROS ノードはこれを包むだけ。"""
 
-    COMMANDS = ("auto", "manual", "reset", "reload")
+    COMMANDS = ("auto", "manual", "reset", "reload", "ejected")
 
     def __init__(self, params: BehaviorParams, actuators: Actuators):
         self.params = params
@@ -221,6 +221,9 @@ class ChairBehavior:
         # 再装填は AUTO 外（人が椅子を触れる状態）でのみ受け付ける
         if "cmd_reload" in events and not self.fsm.is_active("AUTO"):
             ctx.ejected = False
+        # 手動で射出した（コントローラなど）．座布団なしで逃げないように，射出済みにする
+        if "cmd_ejected" in events and not self.fsm.is_active("AUTO"):
+            ctx.ejected = True
 
         record = self.fsm.step(ctx, events, now)
         if self.fsm.is_active("AUTO"):

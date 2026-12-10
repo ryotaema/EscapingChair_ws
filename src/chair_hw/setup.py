@@ -14,11 +14,12 @@ setup(
     zip_safe=True,
     maintainer='ryota',
     maintainer_email='ryota.ema9646@gmail.com',
-    description='実機（Pico）とつなぐ hw_bridge',
+    description='実機（Pico）とつなぐ hw_bridge，コントローラで操作する joy_teleop',
     license='TBD',
     entry_points={
         'console_scripts': [
             'hw_bridge = chair_hw.hw_bridge:main',
+            'joy_teleop = chair_hw.joy_teleop:main',
         ],
     },
 )

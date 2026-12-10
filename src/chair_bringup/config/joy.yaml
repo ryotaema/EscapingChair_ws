@@ -1,0 +1,32 @@
+# コントローラで手動操作（robot.launch.py joy:=true）．番号は game_controller_node（SDL の GameController）の標準の並び．
+# （joy_node はコントローラごとの生の番号なので使わない）
+# 押したボタン・倒したスティックの番号は ros2 topic echo /joy で確かめる．違っていたらここを直す．
+game_controller_node:
+  ros__parameters:
+    device_id: 0
+    deadzone: 0.05            # 既定の 0.5 は大きすぎる（半分まで倒さないと動かない）
+    autorepeat_rate: 20.0     # 押しっぱなしでも 20 Hz で送る（joy_teleop は来なくなったら止める）
+
+joy_teleop:
+  ros__parameters:
+    joy_timeout_s: 0.5        # これより入力が来なければ止める（線が抜けた・電池切れ）
+    axis_linear: 1            # 左スティック 上下 → 前後
+    axis_angular: 2           # 右スティック 左右 → 旋回
+    sign_linear: 1.0          # 上に倒して前進にならなければ -1.0
+    sign_angular: 1.0         # 左に倒して左に回らなければ -1.0
+    max_linear_mps: 0.2       # ふつう
+    max_angular_rps: 1.0
+    turbo_linear_mps: 0.5     # R1 を押している間
+    turbo_angular_rps: 2.0
+    deadzone: 0.1
+    button_deadman: 9         # L1：押している間だけ走る．射出機構もこれと一緒に
+    button_turbo: 10          # R1
+    button_eject: 1           # ○ 射出（L1 と，MANUAL のとき）
+    button_arm: 3             # △ 押し上げる（同上）
+    button_reload: 0          # × 座布団を入れられるようにする（同上）
+    button_loaded: 2          # □ 座布団を入れたことを behavior に伝える（MANUAL のとき）
+    button_cyl_up: 11         # 十字キー 上：押している間シリンダを伸ばす（L1 と，MANUAL のとき）
+    button_cyl_down: 12       # 十字キー 下：縮める
+    button_auto: 6            # OPTIONS（L1 と一緒に）：AUTO
+    button_manual: 4          # SHARE / CREATE：MANUAL（いつでも）
+    button_reset: 5           # PS（L1 と一緒に）：非常停止のあとの復帰

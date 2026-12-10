@@ -7,6 +7,8 @@
                           arm_after_eject なら，投げてリンクを戻したあと，次に備えて arm_steps まで続ける
   ejector/arm（Trigger）   押し上げる手順（arm_steps）．座布団を入れたあとに呼べば，次の射出がすぐ投げるだけになる
   ejector/reload（Trigger）座布団を入れられるようにする手順（reload_steps）．リンクを戻してシリンダを縮める，など
+  manual/cyl（Int8）        手でシリンダを動かす（+1 伸ばす，-1 縮める，0 止める）．来ている間だけ動く（0.3 秒で止める）．
+                          射出などの手順の実行中は効かない．動かしたら押し上げ済みではなくなる
   hw/alarm_reset（Trigger）ドライバのアラーム解除（止まっているときだけ Pico が受け付ける）
   hw/status（String）      STATUS などを JSON で 5 Hz（ログ・表示用）
 
@@ -20,7 +22,7 @@ import rclpy
 from chair_interfaces.msg import SafetyStatus
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
-from std_msgs.msg import String
+from std_msgs.msg import Int8, String
 from std_srvs.srv import Trigger
 
 from . import eject_seq
@@ -61,10 +63,15 @@ class HwBridge(Node):
         self.last_flags = None
         self.clip_warned = 0.0
         self.mv = (0, 0)
+        self.jog = (0, -1e9)   # manual/cyl の (向き, 受け取った時刻)
+        self.jog_dir = 0       # 今 Pico に出している向き
+        self.jog_sent = 0.0
+        self.cyl_jog_duty = d('cyl_jog_duty', 100).value
 
         self.safety_pub = self.create_publisher(SafetyStatus, 'safety/status', 10)
         self.status_pub = self.create_publisher(String, 'hw/status', 10)
         self.create_subscription(Twist, 'cmd_vel', self._on_cmd, 10)
+        self.create_subscription(Int8, 'manual/cyl', lambda m: setattr(self, 'jog', (m.data, time.monotonic())), 10)
         self.create_service(Trigger, 'ejector/eject', lambda q, r: self._start_seq(self._eject_parts(), r))
         self.create_service(Trigger, 'ejector/arm', lambda q, r: self._start_seq(('arm',), r))
         self.create_service(Trigger, 'ejector/reload', lambda q, r: self._start_seq(('reload',), r))
@@ -161,8 +168,11 @@ class HwBridge(Node):
             self._begin(parts)
             self.seq.update(s)
             res.success, res.message = True, f'{name} を始めた'
-        log = self.get_logger().warn if res.success else self.get_logger().error
-        log(f'[{name}] {res.message}')
+        # rclpy は同じ行から重要度を変えて出すと例外になるので，行を分ける
+        if res.success:
+            self.get_logger().warn(f'[{name}] {res.message}')
+        else:
+            self.get_logger().error(f'[{name}] {res.message}')
         return res
 
     def _on_alarm_reset(self, req, res):
@@ -186,6 +196,7 @@ class HwBridge(Node):
             self.get_logger().warn(f'指令 v={v:.2f} w={w:.2f} が上限 {self.drive.max_mv} mV を超えるので縮めた')
         self.mv = (l, r)
         self.link.drive(l, r, hold_s=0.2)  # このノードが固まったら 0.2 秒で 0 にする
+        self._jog_cyl(now)
 
         s = self.link.fresh_status()
         if self.seq is not None and self.seq.update(s):
@@ -203,6 +214,19 @@ class HwBridge(Node):
         if flags != self.last_flags:
             self.last_flags = flags
             self.get_logger().info(f"state={','.join(s['state']) or '-'} alarm={','.join(s['alarm']) or '-'}")
+
+    def _jog_cyl(self, now):
+        """manual/cyl が来ている間，250 ms ずつの指令を 0.1 秒ごとに出し直す（来なくなれば Pico の側でも止まる）"""
+        d, t = self.jog
+        d = max(-1, min(1, d)) if now - t <= 0.3 and self.seq is None else 0
+        if d:
+            if d != self.jog_dir or now - self.jog_sent >= 0.1:
+                self.link.cyl('extend' if d > 0 else 'retract', 250, self.cyl_jog_duty)
+                self.jog_sent = now
+                self.armed = False
+        elif self.jog_dir and self.seq is None:
+            self.link.cyl('stop', 0, 100)
+        self.jog_dir = d
 
     def _publish_status(self):
         s = self._status()

@@ -143,6 +143,32 @@ ros2 topic echo /hw/status                                 # Pico の状態（JS
 - 押し上げが失敗したとき（① で止まらない）は投げないが，`ejector/eject` は始めた時点で成功を返しているので，behavior は射出済みとして扱う．hw_bridge のログに失敗が出る．
 - hw_bridge は起動したときに，サーボに装填の位置を出す（`servo_hold_us` が 0 のときは出さない）．
 
+### コントローラで動かす
+PS のコントローラ（DUALSHOCK 4，DualSense，PS 用のプロコンなど）を USB か Bluetooth でつなぐ．
+
+```bash
+ros2 run joy joy_enumerate_devices                       # コントローラが見えているか（ID と名前）
+ros2 launch chair_bringup robot.launch.py joy:=true      # 認識も動かす．手動だけなら perception:=none
+ros2 topic echo /joy                                     # 押したボタン・倒したスティックの番号を確かめる
+```
+
+| 操作 | 動き | 条件 |
+|---|---|---|
+| L1 を押しながら 左スティック上下 / 右スティック左右 | 前後 / 旋回（R1 も押すと速く） | MANUAL（AUTO 中は behavior が無視する） |
+| L1 ＋ ○ | 射出（押し上げていなければ押し上げてから投げる）．behavior は射出済みになる | MANUAL |
+| L1 ＋ △ | 押し上げる（`ejector/arm`） | MANUAL |
+| L1 ＋ × | 座布団を入れられるようにする（`ejector/reload`） | MANUAL |
+| L1 ＋ 十字キー上 / 下 | 押している間，シリンダを伸ばす / 縮める | MANUAL |
+| □ | 座布団を入れたことを behavior に伝える（`behavior/reload`） | MANUAL |
+| L1 ＋ OPTIONS | AUTO を始める | |
+| SHARE（CREATE） | MANUAL に戻す（いつでも） | |
+| L1 ＋ PS | 非常停止のあとの復帰（`behavior/reset`） | |
+
+- L1 を離すと止まる．コントローラの入力が 0.5 秒来なくなっても止まる（線が抜けた，電池切れ）．ボタンを放したままにしても，非常停止ボタンの代わりにはならない．
+- 座布団の入れ直し：MANUAL で L1＋×（リンクを戻して縮める）→ 座布団を入れる → L1＋△（押し上げ）→ □．
+- 速さ（ふつう 0.2 m/s，R1 で 0.5 m/s）とボタンの番号は `src/chair_bringup/config/joy.yaml`．上に倒して前進しない，左に倒して左に回らないときは `sign_linear` / `sign_angular` を -1.0 にする．
+- ボタンの番号は `game_controller_node`（SDL の GameController）の標準の並び．SDL が知らない互換品は，つないでも使えない（`joy_enumerate_devices` で GameController として出るか確かめる）か，並びが違うことがある．`ros2 topic echo /joy` で確かめて `joy.yaml` を直す．
+
 ## 8. 決まった値をソフトに入れる
 
 | 決まること | 入れる先 |

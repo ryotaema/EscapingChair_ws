@@ -6,6 +6,7 @@
                                                                          # 決めた筋書きで一連の動作を試す（車輪を浮かせて）
   ros2 launch chair_bringup robot.launch.py port:=/dev/pts/5 perception:=fake scenario:=sit_failed autostart:=true
                                                                          # 偽の Pico（firmware/chair_fw/host/fake_pico.py）で
+  ros2 launch chair_bringup robot.launch.py joy:=true                     # コントローラで手動操作（config/joy.yaml）
 起動直後は MANUAL（動かない）．AUTO にするには ros2 service call /behavior/auto std_srvs/srv/Trigger
 カメラの引数（source，width，calibration など）は perception.launch.py にそのまま渡す．
 既定は前カメラ（source:=front）と同梱のキャリブレーション，縦長（rotate:=-90）．補正しないときは calibration:=none．
@@ -44,6 +45,13 @@ def _setup(context):
              output="screen"),
         Node(package="chair_hw", executable="hw_bridge", name="hw_bridge", parameters=hw_params, output="screen"),
     ]
+    if cfg["joy"].lower() == "true":
+        joy_params = cfg["joy_config"] or os.path.join(share, "config", "joy.yaml")
+        actions += [
+            Node(package="joy", executable="game_controller_node", name="game_controller_node", parameters=[joy_params],
+                 output="screen"),
+            Node(package="chair_hw", executable="joy_teleop", name="joy_teleop", parameters=[joy_params], output="screen"),
+        ]
     mode = cfg["perception"]
     if mode == "camera":
         args = {k: cfg[k] for k in PERCEPTION_ARGS if cfg.get(k)}
@@ -67,6 +75,8 @@ def generate_launch_description():
         DeclareLaunchArgument("port", default_value="", description="Pico のポート（空なら hardware.yaml の値か自動）"),
         DeclareLaunchArgument("hardware", default_value="", description="hw_bridge のパラメータ（空なら同梱の hardware.yaml）"),
         DeclareLaunchArgument("autostart", default_value="false", description="true なら起動してすぐ AUTO"),
+        DeclareLaunchArgument("joy", default_value="false", description="true ならコントローラで手動操作（game_controller_node ＋ joy_teleop）"),
+        DeclareLaunchArgument("joy_config", default_value="", description="コントローラの割り当て（空なら同梱の joy.yaml）"),
         DeclareLaunchArgument("behavior", default_value="", description="behavior のパラメータの上書き．\"名前:値;名前:値\""),
     ]
     calib = os.path.join(get_package_share_directory("chair_bringup"), "config", "innomaker_u20cam_640x480.yaml")

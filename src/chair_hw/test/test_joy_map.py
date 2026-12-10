@@ -1,0 +1,77 @@
+from chair_hw.joy_map import JoyConfig, JoyMapper
+
+L1, R1, CROSS, CIRCLE, SQUARE, TRIANGLE, SHARE, PS, OPTIONS, UP, DOWN = 9, 10, 0, 1, 2, 3, 4, 5, 6, 11, 12
+
+
+def buttons(*pressed):
+    b = [0] * 15
+    for i in pressed:
+        b[i] = 1
+    return b
+
+
+def axes(lx=0.0, ly=0.0, rx=0.0, ry=0.0):
+    return [lx, ly, rx, ry, 0.0, 0.0]
+
+
+def test_no_drive_without_deadman():
+    m = JoyMapper(JoyConfig())
+    out = m.update(axes(ly=1.0, rx=1.0), buttons(), 'MANUAL')
+    assert out.linear == 0.0 and out.angular == 0.0 and not out.deadman
+
+
+def test_drive_with_deadman_and_turbo():
+    c = JoyConfig()
+    m = JoyMapper(c)
+    out = m.update(axes(ly=1.0, rx=-1.0), buttons(L1), 'MANUAL')
+    assert out.linear == c.max_linear_mps and out.angular == -c.max_angular_rps
+    out = m.update(axes(ly=-1.0), buttons(L1, R1), 'MANUAL')
+    assert out.linear == -c.turbo_linear_mps
+
+
+def test_deadzone_and_small_tilt_is_slow():
+    c = JoyConfig()
+    m = JoyMapper(c)
+    assert m.update(axes(ly=0.05), buttons(L1), 'MANUAL').linear == 0.0
+    small = m.update(axes(ly=0.5), buttons(L1), 'MANUAL').linear
+    assert 0.0 < small < 0.5 * c.max_linear_mps
+
+
+def test_eject_needs_deadman_and_manual_and_fires_once():
+    m = JoyMapper(JoyConfig())
+    out = m.update(axes(), buttons(CIRCLE), 'MANUAL')
+    assert out.services == () and out.refused[0][0] == 'eject'
+    m.update(axes(), buttons(), 'MANUAL')
+    out = m.update(axes(), buttons(L1, CIRCLE), 'WATCH')
+    assert out.services == () and 'MANUAL' in out.refused[0][1]
+    m.update(axes(), buttons(L1), 'MANUAL')
+    out = m.update(axes(), buttons(L1, CIRCLE), 'MANUAL')
+    assert out.services == ('ejector/eject',)
+    out = m.update(axes(), buttons(L1, CIRCLE), 'MANUAL')  # 押しっぱなしでは 2 回目を呼ばない
+    assert out.services == ()
+
+
+def test_cylinder_only_while_held_in_manual():
+    m = JoyMapper(JoyConfig())
+    assert m.update(axes(), buttons(L1, UP), 'MANUAL').cyl == 1
+    assert m.update(axes(), buttons(L1, DOWN), 'MANUAL').cyl == -1
+    assert m.update(axes(), buttons(L1, UP, DOWN), 'MANUAL').cyl == 0
+    assert m.update(axes(), buttons(UP), 'MANUAL').cyl == 0
+    assert m.update(axes(), buttons(L1, UP), 'AUTO').cyl == 0
+
+
+def test_manual_button_always_works_and_auto_needs_deadman():
+    m = JoyMapper(JoyConfig())
+    assert m.update(axes(), buttons(SHARE), 'WATCH').services == ('behavior/manual',)
+    m.update(axes(), buttons(), 'MANUAL')
+    assert m.update(axes(), buttons(OPTIONS), 'MANUAL').services == ()
+    m.update(axes(), buttons(), 'MANUAL')
+    assert m.update(axes(), buttons(L1, OPTIONS), 'MANUAL').services == ('behavior/auto',)
+    m.update(axes(), buttons(), 'EMERGENCY')
+    assert m.update(axes(), buttons(L1, PS), 'EMERGENCY').services == ('behavior/reset',)
+
+
+def test_short_messages_do_not_crash():
+    m = JoyMapper(JoyConfig())
+    out = m.update([0.0], [1], 'MANUAL')
+    assert out.linear == 0.0 and out.services == ()

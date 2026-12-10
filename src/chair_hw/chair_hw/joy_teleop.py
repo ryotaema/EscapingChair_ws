@@ -1,0 +1,109 @@
+"""コントローラで手動操作するノード．game_controller_node（joy パッケージ）の joy を読み，次に振り分ける（割り当ては joy_map.py と joy.yaml）．
+
+  走行          manual/cmd_vel（Twist）→ behavior が MANUAL のときだけ cmd_vel に出す
+  シリンダ      manual/cyl（Int8：+1 伸ばす，-1 縮める）→ hw_bridge
+  射出など      ejector/eject・arm・reload，behavior/auto・manual・reset・reload を呼ぶ．
+                射出できたら behavior/ejected も呼ぶ（射出済みにして，座布団を入れるまで逃げないようにする）
+
+L1 を押している間だけ走る．射出・押し上げ・シリンダは L1 と一緒に，behavior が MANUAL のときだけ．
+コントローラの入力が joy_timeout_s 来なくなったら（線が抜けた，電池切れ）止める．
+"""
+import dataclasses
+import time
+
+import rclpy
+from chair_interfaces.msg import RobotState
+from geometry_msgs.msg import Twist
+from rclpy.node import Node
+from sensor_msgs.msg import Joy
+from std_msgs.msg import Int8
+from std_srvs.srv import Trigger
+
+from .joy_map import ACTIONS, JoyConfig, JoyMapper, JoyOutput
+
+
+class JoyTeleop(Node):
+    def __init__(self):
+        super().__init__('joy_teleop')
+        cfg = JoyConfig(**{f.name: type(f.default)(self.declare_parameter(f.name, f.default).value)
+                           for f in dataclasses.fields(JoyConfig)})
+        self.joy_timeout_s = self.declare_parameter('joy_timeout_s', 0.5).value
+        self.mapper = JoyMapper(cfg)
+        self.state = ''
+        self.out = JoyOutput()
+        self.joy_t = -1e9
+        self.lost_warned = True
+        self.drive_until = 0.0
+        self.cyl_sent = False
+        self.cmd_pub = self.create_publisher(Twist, 'manual/cmd_vel', 10)
+        self.cyl_pub = self.create_publisher(Int8, 'manual/cyl', 10)
+        self.create_subscription(Joy, 'joy', self._on_joy, 10)
+        self.create_subscription(RobotState, 'behavior/state', lambda m: setattr(self, 'state', m.state), 10)
+        srvs = [srv for srv, _, _ in ACTIONS.values()] + ['behavior/ejected']
+        self.clients_ = {srv: self.create_client(Trigger, srv) for srv in srvs}
+        self.create_timer(0.05, self._tick)
+        self.get_logger().info('L1 を押しながら左スティック（前後）と右スティック（旋回）で走る．R1 で速く．'
+                               '○ 射出，△ 押し上げ，× 座布団を入れられるように，十字キー上下 シリンダ（どれも L1 と一緒に，MANUAL のとき），'
+                               '□ 座布団を入れた，SHARE MANUAL，L1＋OPTIONS AUTO，L1＋PS 復帰')
+
+    def _on_joy(self, msg: Joy):
+        self.joy_t = time.monotonic()
+        if self.lost_warned:
+            self.get_logger().info('コントローラの入力が来た')
+            self.lost_warned = False
+        self.out = self.mapper.update(list(msg.axes), list(msg.buttons), self.state)
+        for srv in self.out.services:
+            self._call(srv)
+        for name, why in self.out.refused:
+            self.get_logger().warn(f'{name}: {why}')
+
+    def _call(self, srv):
+        cli = self.clients_[srv]
+        if not cli.service_is_ready():
+            self.get_logger().error(f'{srv} が見つからない')
+            return
+        self.get_logger().info(f'{srv} を呼ぶ')
+        fut = cli.call_async(Trigger.Request())
+        fut.add_done_callback(lambda f, srv=srv: self._done(srv, f))
+
+    def _done(self, srv, fut):
+        res = fut.result()
+        if res is None:
+            self.get_logger().error(f'{srv}: 応答なし')
+        elif res.success:  # rclpy は同じ行から重要度を変えて出すと例外になるので，行を分ける
+            self.get_logger().info(f'{srv}: {res.message}')
+            if srv == 'ejector/eject':
+                self._call('behavior/ejected')  # behavior に射出済みと伝える（座布団なしで逃げないように）
+        else:
+            self.get_logger().warn(f'{srv}: {res.message}')
+
+    def _tick(self):
+        if time.monotonic() - self.joy_t > self.joy_timeout_s:
+            if not self.lost_warned:
+                self.get_logger().warn('コントローラの入力が来ない．止める')
+                self.lost_warned = True
+            self.out = JoyOutput()
+            self.mapper.prev = []
+        # L1 を押している間と，離してから 0.3 秒（0 を出して止める）だけ出す．ほかの手動の指令とぶつからないように
+        now = time.monotonic()
+        if self.out.deadman:
+            self.drive_until = now + 0.3
+        if now < self.drive_until:
+            tw = Twist()
+            tw.linear.x, tw.angular.z = self.out.linear, self.out.angular
+            self.cmd_pub.publish(tw)
+        if self.out.cyl or self.cyl_sent:
+            self.cyl_pub.publish(Int8(data=self.out.cyl))
+            self.cyl_sent = bool(self.out.cyl)
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = JoyTeleop()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()

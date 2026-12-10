@@ -329,3 +329,22 @@ def test_vanish_rule_can_be_disabled():
     h.run(1.5)
     h.run(12.0, "none")
     assert "RETURN" in h.states
+
+
+def test_manual_eject_marks_ejected_so_it_does_not_escape():
+    h = Harness()
+    h.command("ejected")  # MANUAL のまま，コントローラで射出した
+    assert h.bh.ctx.ejected
+    h.to_wary()
+    h.run(1.0, "sit_sign")
+    assert "ESCAPE" not in h.states[-20:]
+    assert h.act.ejects == 0
+
+
+def test_ejected_command_is_ignored_in_auto():
+    h = Harness()
+    h.command("auto")
+    h.run(0.2)
+    h.command("ejected")
+    h.run(0.2)
+    assert not h.bh.ctx.ejected
