@@ -39,6 +39,12 @@ STATE_BITS = ['ESTOP', 'DRIVE_POWER', 'CMD_TIMEOUT', 'WAIT_ZERO', 'DIR_CHANGING'
 CYL_ACTIONS = {'stop': 0, 'extend': 1, 'retract': 2}
 MOTORS = ['DRV_L', 'DRV_R', 'SHT_A', 'SHT_B']
 STATUS_FMT = '<IBBBB4i4h3H'  # 38 バイト
+# 基板の DRV_L（J5・J6・J10）が右の車輪，DRV_R（J7・J8・J12）が左の車輪を回している（12/10 に確認）．
+# 配線のときは背もたれの側を前として左右を決めていたため．今は座面の前（カメラの向き）を前とし，左右は座る人から見る．
+# True のあいだ，PC 側の「L / R」は実際の車輪の左右にする（指令の左右，STATUS の回転数・パルス・アラームを入れ替える）．
+# GUI・hw_bridge・CSV の記録の L / R は実際の車輪．ファームと基板の DRV_L / DRV_R は基板の名前のまま．
+# 配線を左右つなぎ直したら False にし，sign_l / sign_r も見直す
+SWAP_LR = True
 
 
 def crc16_ccitt(data: bytes) -> int:
@@ -101,14 +107,21 @@ def parse_frame(encoded: bytes):
     return raw[0], raw[1], raw[2:-2]
 
 
+def _swap(a):
+    return [a[1], a[0]] + list(a[2:]) if SWAP_LR else list(a)
+
+
 def decode_status(p: bytes) -> dict:
     v = struct.unpack(STATUS_FMT, p)
+    alarm = v[3]
+    if SWAP_LR:
+        alarm = (alarm & ~3) | (alarm & 1) << 1 | (alarm >> 1 & 1)
     return {
         't_ms': v[0], 'ack_seq': v[1],
         'state': [n for i, n in enumerate(STATE_BITS) if v[2] >> i & 1],
-        'alarm': [n for i, n in enumerate(MOTORS) if v[3] >> i & 1],
+        'alarm': [n for i, n in enumerate(MOTORS) if alarm >> i & 1],
         'rx_errors': v[4],
-        'count': list(v[5:9]), 'rpm': list(v[9:13]),
+        'count': _swap(v[5:9]), 'rpm': _swap(v[9:13]),
         'v_drv_sw_mv': v[13], 'v_drv_bat_mv': v[14], 'v_ctrl_mv': v[15],
     }
 
@@ -132,6 +145,9 @@ class Mcu:
         self.seq = (self.seq + 1) & 0xFF
 
     def drive(self, l_mv: int, r_mv: int, brake: bool = False):
+        """l_mv，r_mv は実際の左右の車輪（SWAP_LR を見る）"""
+        if SWAP_LR:
+            l_mv, r_mv = r_mv, l_mv
         self.send(MSG_CMD_DRIVE, struct.pack('<hhB', l_mv, r_mv, 1 if brake else 0))
 
     def shoot(self, mode: int):

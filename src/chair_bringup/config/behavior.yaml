@@ -5,7 +5,7 @@ behavior:
     wary_distance_m: 1.2
     sit_sign_on_frames: 3
     wary_timeout_s: 5.0
-    escape_linear_mps: -1.4
+    escape_linear_mps: -1.95
     escape_duration_s: 2.0
     return_speed_mps: 0.5
     eject_delay_s: 0.0

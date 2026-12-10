@@ -42,6 +42,7 @@ RESULT_DIR = os.path.normpath(os.path.join(HERE, '..', 'bench_results'))
 HW_YAML = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'src', 'chair_bringup', 'config', 'hardware.yaml'))
 WS_SETUP = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'install', 'setup.bash'))
 AUTO_MODES = {'カメラで人を認識': 'camera', '筋書き: 座ろうとして尻もち': 'sit_failed', '筋書き: フェイント': 'feint'}
+TEST_MV_MIN = 500      # 自動テストの指令の下限 [mV]．ドライバは 100 r/min（約 160 mV）より遅くは回らないので，余裕を見る
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
 HW_KEYS = ['servo_hold_us', 'servo_fire_us', 'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m',
            'pulley_ratio', 'gear_ratio', 'max_mv']
@@ -58,7 +59,7 @@ DEFAULTS = {
     'sign_l': 1,           # 前進のときの左右の符号（取り付けの向き．段 7 で決める）
     'sign_r': -1,
     'hold_s': 3.0,
-    'test_mv': 500,
+    'test_mv': 500,        # 自動テストの走行の指令．TEST_MV_MIN より下げない
     'cyl_ms': 500,
     'cyl_duty': 100,
 }
@@ -81,6 +82,7 @@ def load_config():
             cfg.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
     except (OSError, ValueError):
         pass
+    cfg['test_mv'] = max(TEST_MV_MIN, min(4700, int(cfg['test_mv'])))  # 前に保存した小さすぎる値を直す
     return cfg
 
 
@@ -909,7 +911,7 @@ class App:
         ctl = ttk.Frame(f)
         ctl.pack(fill='x', pady=6)
         ttk.Label(ctl, text='走行の試験の指令 [mV]').pack(side='left')
-        self._spin(ctl, 'test_mv', 100, 4700, 100).pack(side='left', padx=(2, 10))
+        self._spin(ctl, 'test_mv', TEST_MV_MIN, 4700, 100).pack(side='left', padx=(2, 10))
         self.test_btn = ttk.Button(ctl, text='選んだテストを実行', command=self.run_tests, takefocus=0)
         self.test_btn.pack(side='left')
         ttk.Button(ctl, text='中止', command=self.abort_tests, takefocus=0).pack(side='left', padx=4)

@@ -24,6 +24,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chair_mcu as cm  # noqa: E402
 from mcu_link import Link  # noqa: E402
 
+cm.SWAP_LR = False  # 配線の確認は基板の名前（DRV_L = J5・J6）で見るので，左右を入れ替えない
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 RESULT_DIR = os.path.normpath(os.path.join(HERE, '..', 'bench_results'))
 
