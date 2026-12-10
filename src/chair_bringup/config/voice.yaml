@@ -1,0 +1,132 @@
+# 椅子がしゃべる voice_node の設定（chair_voice）．
+# 種類（behavior の煽りの合図）ごとに，first_line（先にすぐ言う），templates（画像から答えさせた特徴を {f} に入れる型．
+# 空なら画像を見ない），lines（決まったセリフ．画像を見ないとき・特徴が取れなかったときにここから選ぶ）を決める．
+# vlm_mode: line にすると，templates の代わりに system_prompt と vlm_prompt でセリフを直接作らせる
+# （例文の特徴をまねて，見えていない特徴を言いやすい．比べ方は tools/voice_eval/README.md）．
+#   escaped     逃げ切った          failed_sit  座れずに尻もち      robot_lost  座られてしまった
+#   feint       フェイントを見破った  periodic    待っている間に時々
+voice:
+  ros__parameters:
+    ollama_url: http://localhost:11434
+    model: qwen2.5vl:3b
+    keep_alive: 30m
+    num_ctx: 4096               # プロンプト（指示と画像）が約 1,600 トークン．超えると黙って切られる
+    num_predict: 48
+    temperature: 0.7
+    ollama_timeout_s: 15.0
+    vlm_mode: feature          # feature: 特徴だけ答えさせて型に入れる / line: セリフを直接作らせる
+    feature_prompt: 画像の人物の上着を「色＋名前」で答えて．10 文字以内．上着だけを書き，ほかは何も書かない．
+    # 持ち物は英語で聞いて held_words で日本語にする（日本語で聞くと「なし」ばかりか，持っていない物を答える）．空なら聞かない
+    held_prompt: "What object is the person holding, using or carrying (for example in their hands, on their shoulder or under their feet)? Answer with one or two English words. If there is none, answer \"nothing\"."
+    held_words: [phone=スマホ, cell phone=スマホ, smartphone=スマホ, mobile=スマホ, iphone=スマホ, remote=リモコン,
+                 controller=コントローラー, camera=カメラ, umbrella=傘, bag=バッグ, handbag=バッグ, purse=バッグ,
+                 backpack=リュック, book=本, notebook=ノート, cup=コップ, mug=マグカップ, coffee=コーヒー, bottle=ペットボトル,
+                 drink=飲み物, can=缶, racket=ラケット, tennis racket=テニスラケット, bat=バット, baseball bat=バット,
+                 ball=ボール, frisbee=フリスビー, skateboard=スケボー, pole=ストック, ski poles=ストック, teddy bear=ぬいぐるみ,
+                 stuffed animal=ぬいぐるみ, toy=おもちゃ, pizza=ピザ, cake=ケーキ, donut=ドーナツ, sandwich=サンドイッチ,
+                 banana=バナナ, apple=リンゴ, ice cream=アイス, food=食べ物, laptop=パソコン, tablet=タブレット, pen=ペン,
+                 paper=紙, toothbrush=歯ブラシ, flower=花, flowers=花束, key=鍵, keys=鍵, wallet=財布, card=カード,
+                 surfboard=サーフボード, ski=スキー板, skis=スキー板, snowboard=スノーボード, guitar=ギター, knife=ナイフ,
+                 fork=フォーク, towel=タオル, newspaper=新聞, magazine=雑誌, keyboard=キーボード, mouse=マウス, kite=凧,
+                 hot dog=ホットドッグ, suitcase=スーツケース, luggage=スーツケース, glove=グローブ, glass=グラス,
+                 wine glass=ワイングラス, microphone=マイク, mic=マイク, rope=ロープ, broom=ほうき, stick=棒, leash=リード]
+    # 頭にかぶっている物も英語で聞き，head_words で日本語に（色は英語の色の言葉から）．空なら聞かない
+    head_prompt: "What is the person wearing on their head? Answer with its color and name in English, up to three words. If their head is bare or you can only see their hair, answer \"nothing\"."
+    head_words: [hat=帽子, cap=キャップ, baseball cap=キャップ, beanie=ニット帽, knit hat=ニット帽, helmet=ヘルメット,
+                 beret=ベレー帽, headband=ヘアバンド, hood=フード, visor=サンバイザー, bandana=バンダナ, headscarf=スカーフ,
+                 scarf=スカーフ, cowboy hat=カウボーイハット, santa hat=サンタ帽, crown=王冠, tiara=ティアラ,
+                 sunglasses=サングラス, goggles=ゴーグル, headphones=ヘッドホン, bow=リボン, ribbon=リボン]
+    # 上着にこの言葉が入っていれば上着で呼ぶ．入っていなければ持ち物 → 頭 → 上着の順
+    distinct_words: [赤, 黄, ピンク, 紫, オレンジ, 緑, グリーン, 水色, 金, 銀, 柄, ストライプ, チェック, ボーダー, ユニフォーム]
+    both_ratio: 0.2            # 上着と持ち物が両方あるとき，両方を入れる型（both_templates）を使う割合
+    use_vlm: true              # false なら画像を見ない（GPU を使わない．決まったセリフだけ）
+    image_size: 512            # モデルに見せる画像の長い辺
+    crop_margin: 0.25          # 対象の人の枠をこの割合だけ広げて切り抜く（人が見つかっていなければ画像全体）
+    image_max_age_s: 1.0
+    event_max_age_s: 3.0       # 合図からこれ以上経ったら言わない
+    max_chars: 40
+    save_dir: ""               # 空でなければ，モデルに見せた画像と出力をここに残す（調整用．例 ~/voice_log）
+
+    voicevox_url: http://localhost:50021
+    speaker: 3
+    speed: 1.1
+    pitch: 0.05
+    intonation: 1.5
+    player: ""                 # 空なら paplay，なければ aplay
+
+    system_prompt: |
+      あなたは人間に座られることが嫌いな，
+      口が悪く生意気な自走式の椅子です．
+
+      画像をよく観察し，人物の目立つ特徴を
+      1 つ選んで，その特徴を使って煽ってください．
+
+      【認識する特徴】
+      ・髪型，髪色，前髪
+      ・髪を結んでいるか
+      ・ポニーテール，ツインテール，お団子
+      ・帽子，メガネ，マスク
+      ・服装，服の色，服の柄
+      ・イヤホン，アクセサリー
+      ・リュック，バッグ，スマホ
+      ・手の動き，姿勢，仕草
+
+      【性格】
+      ・非常に口が悪い
+      ・生意気で負けず嫌い
+      ・逃げ切ると調子に乗る
+      ・人間を小馬鹿にする
+      ・敬語は絶対に使わない
+
+      【ルール】
+      ・画像で確認できる特徴を使う
+      ・髪型や持ち物などを呼びかけに使う
+      ・座れなかったことを強めに煽る
+      ・確認できない特徴は作らない
+      ・容姿や身体そのものは侮辱しない
+      ・逃げたのは椅子である
+      ・座れなかったのは人間である
+      ・日本語で 15〜30 文字程度
+      ・セリフは 1 つだけ
+      ・説明や括弧は不要
+      ・人物がいなければ「人物なし」と出力
+      ・特徴が不明なら座れなかったことだけを煽る
+
+      【発話例】
+      おいポニーテール！俺より動きおっせぇな！
+      そこのお団子！ざーんねん，座れませーん！
+      おい白マスク！椅子相手に負けてんじゃん！
+      そこの黒パーカー！もう諦めたらぁ？
+      スマホ見てる場合かよ！俺の勝ちだぞ！
+      何余裕ぶってんだよ！座れてねぇじゃん！
+
+    first_line:
+      escaped: あー危なかったぁ！
+      failed_sit: ""
+      robot_lost: ""
+      feint: ""
+      periodic: ""
+    vlm_prompt:                # vlm_mode: line のときだけ使う
+      escaped: 人間が座ろうとしたが，椅子は逃げ切った．画像の人物をよく観察し，目立つ特徴を使って煽って．
+      failed_sit: 人間が座ろうとしたが，椅子が逃げたので尻もちをついた．画像の人物をよく観察し，目立つ特徴を使って煽って．
+      robot_lost: ""
+      feint: ""
+      periodic: ""
+    templates:                 # {f} に「青いジャケット」などが入る
+      escaped: ["おい{f}！俺より動きおっせぇな！", "そこの{f}！ざーんねん，座れませーん！", "おい{f}！椅子相手に負けてんじゃん！",
+                "そこの{f}！もう諦めたらぁ？", "{f}！座れてねぇじゃん！"]
+      failed_sit: ["おい{f}！床の座り心地はどうだぁ？", "そこの{f}！尻もちおつかれさまでーす！", "{f}！椅子じゃなくて床に座ってんじゃん！"]
+      # robot_lost，feint，periodic は型なし（画像を見ず，lines から選ぶ）
+    held_templates:            # {h} に持ち物（人を「スマホ」と呼ばないように）
+      escaped: ["そこの{h}持ってるやつ！ざーんねん，座れませーん！", "おい{h}持ってるやつ！俺より動きおっせぇな！",
+                "{h}持ったまま座れると思ったか？俺の勝ちだぞ！"]
+      failed_sit: ["{h}持ったまま尻もちかよ！", "そこの{h}持ってるやつ！床の座り心地はどうだぁ？"]
+    both_templates:            # {f} に上着，{h} に持ち物
+      escaped: ["おい{f}！{h}持ったまま座れると思ったか？", "そこの{f}！{h}なんか持ってるから遅ぇんだよ！"]
+      failed_sit: ["おい{f}！{h}持ったまま尻もちかよ！"]
+    lines:
+      escaped: [ざーんねん，座れませーん！, 椅子相手に負けてんじゃん！, もう諦めたらぁ？]
+      failed_sit: [おっと，床に座っちゃったねぇ！, 尻もちおつかれさまでーす！]
+      robot_lost: [くそっ，座られた……, 重い！どいてくれよぉ！]
+      feint: [バレバレなんだよ！, 引っかかるわけねぇだろ！]
+      periodic: [座れるもんなら座ってみな！, 俺に座ろうなんて百年早いぞ！]

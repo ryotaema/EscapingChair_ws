@@ -1,0 +1,147 @@
+"""Ollama（画像 → セリフ），VOICEVOX（セリフ → 音声），音を鳴らす．ROS に依存しない．"""
+import base64
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+
+import cv2
+import numpy as np
+import requests
+
+
+def decode_jpeg(jpeg: bytes):
+    img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    if img is None:
+        raise ValueError('画像を読めない')
+    return img
+
+
+def prepare_image(img, box=None, size: int = 512) -> str:
+    """画像 →（人の枠で切り抜き）→ 長い辺を size 以下に縮める → base64 の JPEG"""
+    if box is not None:
+        x0, y0, x1, y1 = box
+        img = img[y0:y1, x0:x1]
+    h, w = img.shape[:2]
+    scale = min(1.0, size / max(h, w))
+    if scale < 1.0:
+        img = cv2.resize(img, (int(w * scale), int(h * scale)), interpolation=cv2.INTER_AREA)
+    ok, buf = cv2.imencode('.jpg', img, [cv2.IMWRITE_JPEG_QUALITY, 90])
+    if not ok:
+        raise ValueError('画像を JPEG にできない')
+    return base64.b64encode(buf.tobytes()).decode('ascii')
+
+
+class Ollama:
+    def __init__(self, url, model, system_prompt, keep_alive='30m', num_ctx=4096, num_predict=48,
+                 temperature=0.7, timeout_s=15.0):
+        self.url = url.rstrip('/')
+        self.model = model
+        self.system_prompt = system_prompt
+        self.keep_alive = keep_alive
+        self.options = {'num_ctx': num_ctx, 'num_predict': num_predict, 'temperature': temperature}
+        self.timeout_s = timeout_s
+
+    def warm_up(self):
+        """モデルを GPU に載せ，小さな画像で 1 回動かしておく．
+        載せるだけだと，最初の 1 回が数秒遅い（画像の処理の準備）．載せるのにも十数秒かかることがある"""
+        img = prepare_image(np.full((64, 64, 3), 128, np.uint8))
+        r = requests.post(f'{self.url}/api/generate', json={
+            'model': self.model, 'system': self.system_prompt, 'prompt': '.', 'images': [img], 'stream': False,
+            'keep_alive': self.keep_alive, 'options': dict(self.options, num_predict=1)}, timeout=180)
+        r.raise_for_status()
+
+    def unload(self):
+        requests.post(f'{self.url}/api/generate', json={'model': self.model, 'keep_alive': 0}, timeout=30)
+
+    def generate(self, prompt: str, image_b64: str, system=None, **options) -> str:
+        """system: None なら system_prompt．options: num_predict や temperature を変えるとき"""
+        r = requests.post(f'{self.url}/api/generate', json={
+            'model': self.model, 'system': self.system_prompt if system is None else system, 'prompt': prompt,
+            'images': [image_b64], 'stream': False, 'keep_alive': self.keep_alive,
+            'options': dict(self.options, **options),
+        }, timeout=self.timeout_s)
+        r.raise_for_status()
+        return r.json().get('response', '')
+
+
+class Voicevox:
+    def __init__(self, url, speaker=3, speed=1.1, pitch=0.05, intonation=1.5, timeout_s=15.0):
+        self.url = url.rstrip('/')
+        self.speaker = speaker
+        self.scales = {'speedScale': speed, 'pitchScale': pitch, 'intonationScale': intonation}
+        self.timeout_s = timeout_s
+        self.cache = {}
+        self.lock = threading.Lock()
+
+    def synth(self, text: str) -> bytes:
+        """セリフ → WAV．同じセリフは覚えておく（決まったセリフはすぐ言える）"""
+        with self.lock:
+            if text in self.cache:
+                return self.cache[text]
+        q = requests.post(f'{self.url}/audio_query', params={'text': text, 'speaker': self.speaker},
+                          timeout=self.timeout_s)
+        q.raise_for_status()
+        query = q.json()
+        query.update(self.scales)
+        r = requests.post(f'{self.url}/synthesis', params={'speaker': self.speaker}, json=query,
+                          timeout=self.timeout_s)
+        r.raise_for_status()
+        with self.lock:
+            if len(self.cache) > 200:
+                self.cache.clear()
+            self.cache[text] = r.content
+        return r.content
+
+
+def find_player(cmd: str = '') -> list:
+    """WAV を鳴らすコマンド．指定がなければ paplay（PulseAudio・PipeWire・WSLg），なければ aplay"""
+    if cmd:
+        return cmd.split()
+    for c in (['paplay'], ['aplay', '-q']):
+        if shutil.which(c[0]):
+            return c
+    raise RuntimeError('音を鳴らすコマンドがない（pulseaudio-utils か alsa-utils を入れる）')
+
+
+class Player:
+    """WAV を鳴らす．start で鳴らし始め，wait で終わるまで待ち，stop で止める"""
+
+    def __init__(self, cmd: list):
+        self.cmd = cmd
+        self.proc = None
+        self.path = None
+
+    def start(self, wav: bytes):
+        self.wait()
+        fd, self.path = tempfile.mkstemp(suffix='.wav', prefix='chair_voice_')
+        with os.fdopen(fd, 'wb') as f:
+            f.write(wav)
+        self.proc = subprocess.Popen(self.cmd + [self.path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+
+    def wait(self) -> str:
+        """終わるまで待つ．失敗したらエラーの文を返す"""
+        err = ''
+        if self.proc is not None:
+            _, stderr = self.proc.communicate()
+            if self.proc.returncode not in (0, -15):
+                err = (stderr or b'').decode(errors='replace').strip() or f'終了コード {self.proc.returncode}'
+            self.proc = None
+        if self.path:
+            try:
+                os.remove(self.path)
+            except OSError:
+                pass
+            self.path = None
+        return err
+
+    def interrupt(self):
+        """鳴っている音を止める（別のスレッドから呼んでよい．後始末は鳴らしているスレッドの wait がする）"""
+        proc = self.proc
+        if proc is not None and proc.poll() is None:
+            proc.terminate()
+
+    def stop(self):
+        self.interrupt()
+        self.wait()

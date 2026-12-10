@@ -94,8 +94,9 @@ def test_full_cycle_sit_failed():
     assert h.act.ejects == 1  # 座布団は逃走と同時に出す（けが防止）
     assert h.run(2.0) == "OBSERVE"
     assert h.cmds[-1] == (0.0, 0.0)
+    assert h.act.taunts[-1] == TauntKind.ESCAPED  # 逃げ切ったら煽る（音声は画像を見てセリフを作る）
     assert h.run(1.0, "on_floor") == "COOLDOWN"
-    assert TauntKind.FAILED_SIT in h.act.taunts
+    assert h.act.taunts[-1] == TauntKind.FAILED_SIT  # 逃げ切った直後でも，尻もちは間引かない
     assert h.run(4.0, "far") == "RETURN"  # 人が離れたら，逃げた分だけ前進して戻る
     assert h.cmds[-1][0] > 0.0
     assert h.run(3.0) == "WATCH"

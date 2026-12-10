@@ -16,6 +16,7 @@
 | `chair_perception` | 認識: カメラ画像 → 関節（RTMO）→ 距離・腰の高さ → 姿勢・座る兆候 → PersonState |
 | `chair_fake` | 疑似認識（キーボード／シナリオ）とモックハードウェア |
 | `chair_hw` | 実機の Pico とつなぐ `hw_bridge`（cmd_vel → 左右の指令，非常停止の状態，射出の手順），コントローラで操作する `joy_teleop`．値は `chair_bringup/config/hardware.yaml`，`joy.yaml` |
+| `chair_voice` | 椅子がしゃべる `voice_node`（煽りの合図 → 画像から Ollama でセリフを作り，VOICEVOX で鳴らす）．値は `chair_bringup/config/voice.yaml`，使い方は [src/chair_voice/README.md](src/chair_voice/README.md) |
 | `chair_description` | 簡易 URDF（STP から寸法を拾った暫定値、前方カメラ付き） |
 | `chair_gazebo` | Gazebo Fortress の会場ワールド（人アクター付き）、ros_gz_bridge 設定 |
 | `chair_bringup` | launch と設定 |
@@ -68,6 +69,7 @@ ros2 launch chair_bringup robot.launch.py perception:=fake scenario:=sit_failed 
 ros2 service call /ejector/reload std_srvs/srv/Trigger         # 座布団を入れられるようにする（リンクを戻してシリンダを縮める）
 ros2 service call /ejector/arm std_srvs/srv/Trigger            # 入れたら押し上げておく（次の射出がすぐ投げるだけになる）
 ros2 launch chair_bringup robot.launch.py joy:=true            # PS のコントローラで手動操作（割り当ては bringup.md）
+ros2 launch chair_bringup robot.launch.py voice:=true          # しゃべる（Ollama と VOICEVOX を先に起動．src/chair_voice/README.md）
 ```
 
 ## シミュレーション（Gazebo Fortress）

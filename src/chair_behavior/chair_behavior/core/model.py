@@ -28,6 +28,7 @@ class TauntKind(IntEnum):
     FEINT = 1
     FAILED_SIT = 2
     ROBOT_LOST = 3
+    ESCAPED = 4
 
 
 @dataclass(frozen=True)
