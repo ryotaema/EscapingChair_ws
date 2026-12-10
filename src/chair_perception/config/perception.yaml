@@ -29,3 +29,10 @@ perception:
     sit_sign_max_distance_m: 1.0
     sit_sign_hip_speed_mps: 0.25
     sit_sign_min_drop_m: 0.08
+    # 近づいてきて後ろを向いたら座る兆候（真上に近い画角では座る瞬間の腰が取れないため）．値は記録を見て決める
+    sit_sign_on_back: false
+    sit_sign_back_after_front_s: 3.0   # 正面を向いて見えてから，この秒数以内に後ろを向いたときだけ
+    # 向き（左右の肩の並び＋顔が見えるか）
+    facing_face_score: 0.3
+    facing_min_ratio: 0.2              # |左肩 x − 右肩 x| ÷ 体の幅 がこれ未満なら横向き
+    facing_use_face: true              # 後ろ向きには，顔（鼻・目）が見えないことも求める

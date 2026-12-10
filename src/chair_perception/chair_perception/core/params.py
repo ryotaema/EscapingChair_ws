@@ -47,3 +47,11 @@ class PerceptionParams:
     sit_sign_max_distance_m: float = 1.0  # 座る兆候を見る距離
     sit_sign_hip_speed_mps: float = 0.25  # 腰がこれより速く下がっていれば座る兆候
     sit_sign_min_drop_m: float = 0.08     # かつ、立ったときよりこれ以上腰が下がっている
+    # 近づいてきて後ろを向いたら座る兆候（座る瞬間は腰が画角から外れて「腰が下がる」が取れないことがある）
+    sit_sign_on_back: bool = False        # まだ値を決めていないので既定は使わない
+    sit_sign_back_after_front_s: float = 3.0  # 正面を向いて見えてから、この秒数以内に後ろを向いたときだけ
+
+    # --- 向き（左右の肩の並びと、顔が見えるか。classify.facing） ---
+    facing_face_score: float = 0.3        # 鼻・目の確からしさの最大がこれ以上なら「顔が見えている」
+    facing_min_ratio: float = 0.2         # |左肩の x − 右肩の x| ÷ 見えている関節の幅 がこれ未満なら横向き
+    facing_use_face: bool = True          # 後ろ向きには、顔が見えないことも求める（肩の左右を取り違えたときの誤りを防ぐ）

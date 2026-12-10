@@ -113,12 +113,18 @@ python3 host/chair_gui.py --connect
 
 ## 認識の調整（perception.yaml）
 
+chair_gui.py の「カメラ」タブで，カメラと認識だけを起動して確かめられる（椅子は走らない）．距離・腰の高さと，座る兆候の 3 つの条件のどれが満たされているかが出る．
+記録名を入れると `bags/` に記録し，`perception_replay` で値を変えて判定し直せる．
+
 | したいこと | 項目 | 最初の値 | 変え方 |
 |---|---|---|---|
 | 距離を合わせる | `camera_x`，`camera_z`，`camera_pitch_deg` | -0.07，0.86，20.0 | 実機のカメラの位置と角度を測って入れる（**しきい値より先に**） |
 | 座る兆候を見る距離 | `sit_sign_max_distance_m` | 1.0 | 増やすと遠くの人にも反応する |
 | 座る動きに敏感にする | `sit_sign_hip_speed_mps` | 0.25 | 減らすと，ゆっくり座る人にも反応する |
 | 〃 | `sit_sign_min_drop_m` | 0.08 | 減らすと早く反応するが，誤反応が増える |
+| 近づいて後ろを向いたら逃げる | `sit_sign_on_back` | false | `true` にする．座る瞬間の腰が画角から外れても逃げられる |
+| 〃 | `sit_sign_back_after_front_s` | 3.0 | 正面を向いて見えてから後ろを向くまでの時間の上限 |
+| 向きの判定 | `facing_min_ratio`，`facing_use_face` | 0.2，true | 肩の左右の開きの下限．後ろ向きに顔が見えないことも求めるか |
 
 ## 困ったとき
 

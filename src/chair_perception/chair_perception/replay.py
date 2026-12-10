@@ -20,6 +20,7 @@ import numpy as np
 import yaml
 
 from .core.camera import CameraModel, CameraMount
+from .core.classify import FACING_NAMES
 from .core.params import PerceptionParams
 from .core.pipeline import Pipeline
 
@@ -106,6 +107,7 @@ def main():
             "standing_hip": tg.j.standing_hip_m if tg else math.nan,
             "posture": POSTURE[tg.j.posture] if tg else "",
             "intent": INTENT[tg.j.intent] if tg else "",
+            "facing": FACING_NAMES[tg.j.facing] if tg else "",
             "latency_ms": msg.latency_ms, "inference_ms": msg.inference_ms,
         })
     if not rows:

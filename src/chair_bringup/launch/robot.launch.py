@@ -8,7 +8,7 @@
                                                                          # 偽の Pico（firmware/chair_fw/host/fake_pico.py）で
 起動直後は MANUAL（動かない）．AUTO にするには ros2 service call /behavior/auto std_srvs/srv/Trigger
 カメラの引数（source，width，calibration など）は perception.launch.py にそのまま渡す．
-既定は前カメラ（source:=front）と同梱のキャリブレーション．補正しないときは calibration:=none．
+既定は前カメラ（source:=front）と同梱のキャリブレーション，縦長（rotate:=-90）．補正しないときは calibration:=none．
 """
 import os
 
@@ -70,7 +70,7 @@ def generate_launch_description():
         DeclareLaunchArgument("behavior", default_value="", description="behavior のパラメータの上書き．\"名前:値;名前:値\""),
     ]
     calib = os.path.join(get_package_share_directory("chair_bringup"), "config", "innomaker_u20cam_640x480.yaml")
-    defaults = {"source": "front", "calibration": calib, "hfov": "68.0", "width": "640", "height": "480", "rotate": "0", "view": "false"}
+    defaults = {"source": "front", "calibration": calib, "hfov": "68.0", "width": "640", "height": "480", "rotate": "-90", "view": "false"}  # 前カメラはジグで縦長に付ける（反時計回りに 90° 回すと頭が上）
     for k in PERCEPTION_ARGS:
         args.append(DeclareLaunchArgument(k, default_value=defaults.get(k, ""), description="perception.launch.py に渡す"))
     return LaunchDescription(args + [OpaqueFunction(function=_setup)])

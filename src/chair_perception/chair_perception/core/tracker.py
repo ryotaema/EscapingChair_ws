@@ -26,6 +26,13 @@ class Track:
     m: BodyMeasurement = field(default_factory=BodyMeasurement)
     history: deque = field(default_factory=deque)  # (t, distance, hip_height)
     range: Optional[RangeFilter] = None             # 距離と接近速度のカルマンフィルタ
+    facing: int = 0                                 # classify.FACING_*（最後のフレーム）
+    last_front_t: float = -math.inf                 # 最後に正面を向いて見えた時刻
+
+    def note_facing(self, t: float, f: int, front: int) -> None:
+        self.facing = f
+        if f == front:
+            self.last_front_t = t
 
     def add(self, t: float, m: BodyMeasurement) -> None:
         if self.range is not None:

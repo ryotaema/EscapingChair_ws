@@ -59,8 +59,8 @@ def test_measure_torso_when_ankles_cut():
     assert m.distance_m == pytest.approx(2.0, rel=0.1)
 
 
-def run_sequence(frames, dt=1 / 15):
-    pipe = Pipeline(CAM)
+def run_sequence(frames, params=None, dt=1 / 15):
+    pipe = Pipeline(CAM, params)
     results = []
     for i, (x, hip, facing) in enumerate(frames):
         kp, sc = person(x, hip=hip, facing_camera=facing)
@@ -303,3 +303,34 @@ def test_portrait_camera_measures_like_landscape():
         m = measure(kp, sc, cam, PerceptionParams())
         assert m.distance_m == pytest.approx(x, abs=0.05)
         assert m.hip_height_m == pytest.approx(hip, abs=0.05)
+
+
+def test_facing_front_back():
+    from chair_perception.core.classify import FACING_BACK, FACING_FRONT, facing
+    p = PerceptionParams()
+    for x in (2.5, 1.2, 0.6):
+        assert facing(*person(x, facing_camera=True), p) == FACING_FRONT
+        assert facing(*person(x, facing_camera=False), p) == FACING_BACK
+
+
+def _turn_frames(fps=15, front=True):
+    frames = [(2.0 - 0.8 * i / fps, 0.9, front) for i in range(int(1.8 * fps))]  # 近づく（0.56 m まで）
+    frames += [(0.56, 0.9, False)] * fps                                         # 後ろを向いて立つ（腰は下げない）
+    return frames
+
+
+def test_sit_sign_on_back_after_front():
+    r = run_sequence(_turn_frames(), PerceptionParams(sit_sign_on_back=True))
+    turned = r[int(1.8 * 15):]
+    assert sum(t.j.intent == INTENT_SIT_SIGN for t in turned) >= 5
+
+
+def test_sit_sign_on_back_off_by_default():
+    r = run_sequence(_turn_frames())
+    assert all(t.j.intent != INTENT_SIT_SIGN for t in r)
+
+
+def test_back_without_front_is_not_sit_sign():
+    """カメラの後ろから来て、背を向けたまま椅子の前を通る人（正面を見ていない）"""
+    r = run_sequence(_turn_frames(front=False), PerceptionParams(sit_sign_on_back=True))
+    assert all(t.j.intent != INTENT_SIT_SIGN for t in r)

@@ -22,6 +22,7 @@ import array
 import glob
 import math
 import os
+import time
 
 import cv2
 import numpy as np
@@ -38,6 +39,7 @@ from .ros_convert import bgr_to_image
 
 FRONT_CAMERA_GLOB = "/dev/v4l/by-id/*Innomaker-U20CAM*-video-index0"
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".bmp")
+REOPEN_S = 1.0  # カメラが読めなくなってからこれだけたったら開き直す（USB が抜けて挿し直されたとき）．開き直しの間隔も同じ
 
 
 class CameraNode(Node):
@@ -55,7 +57,7 @@ class CameraNode(Node):
         self.hfov = math.radians(p("camera_hfov_deg", 90.0).value)
         self.fx = p("fx", 0.0).value  # 0 なら画角から計算
         self.rotate = normalize_rotation(p("rotate", 0).value)
-        controls = str(p("camera_controls", "").value)
+        self.controls = str(p("camera_controls", "").value)
         self.calib = load_calibration(p("calibration_file", "").value)
         if self.calib:
             self.get_logger().info(f"キャリブレーション {self.calib['path']}（{self.calib['size'][0]}x{self.calib['size'][1]}、"
@@ -63,24 +65,24 @@ class CameraNode(Node):
 
         self.files: list[str] = []
         self.cap = None
+        self.fps = fps
+        self.live = False          # 本物のカメラ（抜けたら開き直す）
+        self._fail_since = None    # 読めなくなった時刻
+        self._last_try = 0.0       # 最後に開き直そうとした時刻
         if os.path.isdir(self.source):
             self.files = sorted(f for f in glob.glob(os.path.join(self.source, "*")) if f.lower().endswith(IMAGE_EXT))
             if not self.files:
                 raise RuntimeError(f"画像がない: {self.source}")
             self._index = 0
-        else:
-            dev = int(self.source) if self.source.isdigit() else self.source
-            self.cap = cv2.VideoCapture(dev, cv2.CAP_V4L2) if not os.path.isfile(self.source) else cv2.VideoCapture(dev)
+        elif os.path.isfile(self.source):
+            self.cap = cv2.VideoCapture(self.source)
             if not self.cap.isOpened():
                 raise RuntimeError(f"開けない: {self.source}")
-            if os.path.isfile(self.source):
-                fps = self.cap.get(cv2.CAP_PROP_FPS) or fps
-            else:
-                self.cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
-                self.cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
-                self.cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
-                self.cap.set(cv2.CAP_PROP_FPS, fps)
-                self._apply_controls(controls)
+            fps = self.cap.get(cv2.CAP_PROP_FPS) or fps
+        else:
+            self.live = True
+            if not self._open_device():
+                raise RuntimeError(f"開けない: {self.source}")
         # 画像は大きく、best effort だと DDS の断片化で大半が落ちるので reliable（最新 2 枚だけ保持）
         image_qos = QoSProfile(depth=2, reliability=ReliabilityPolicy.RELIABLE)
         self.image_pub = self.create_publisher(Image, "front_camera/image_raw", image_qos)
@@ -90,6 +92,46 @@ class CameraNode(Node):
         self._checked_size = None
         self.get_logger().info(f"カメラ入力 {self.source}（{fps:.1f} fps）"
                                + (f"，画像を時計回りに {self.rotate}° 回して送る" if self.rotate else ""))
+
+    def _open_device(self) -> bool:
+        """本物のカメラを開いて設定する．開けなければ False"""
+        dev = int(self.source) if self.source.isdigit() else self.source
+        cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
+        if not cap.isOpened():
+            cap.release()
+            return False
+        cap.set(cv2.CAP_PROP_FOURCC, cv2.VideoWriter_fourcc(*"MJPG"))
+        cap.set(cv2.CAP_PROP_FRAME_WIDTH, self.width)
+        cap.set(cv2.CAP_PROP_FRAME_HEIGHT, self.height)
+        cap.set(cv2.CAP_PROP_FPS, self.fps)
+        if hasattr(cv2, "CAP_PROP_READ_TIMEOUT_MSEC"):  # 抜けたときに read が長く待たないように
+            cap.set(cv2.CAP_PROP_READ_TIMEOUT_MSEC, int(REOPEN_S * 1000))
+        self.cap = cap
+        self._apply_controls(self.controls)
+        return True
+
+    def _read_live(self) -> np.ndarray | None:
+        """本物のカメラから 1 枚．読めない状態が REOPEN_S 続いたら閉じて，REOPEN_S ごとに開き直す"""
+        now = time.monotonic()
+        if self.cap is None:
+            if now - self._last_try >= REOPEN_S:
+                self._last_try = now
+                if self._open_device():
+                    self._fail_since = None
+                    self.get_logger().info(f"カメラを開き直した: {self.source}")
+            return None
+        ok, img = self.cap.read()
+        if ok:
+            self._fail_since = None
+            return img
+        if self._fail_since is None:
+            self._fail_since = now
+        elif now - self._fail_since >= REOPEN_S:
+            self.get_logger().warning(f"カメラから {now - self._fail_since:.1f} 秒読めない（USB が抜けた？）．開き直す: {self.source}")
+            self.cap.release()
+            self.cap = None
+            self._last_try = now
+        return None
 
     def _apply_controls(self, controls: str) -> None:
         """露光などを書く（docs/dds_image_transport.md の「カメラの設定」）．失敗してもカメラは止めない"""
@@ -110,6 +152,8 @@ class CameraNode(Node):
             img = cv2.imread(self.files[self._index])
             self._index += 1
             return img
+        if self.live:
+            return self._read_live()
         ok, img = self.cap.read()
         if not ok and self.loop and os.path.isfile(self.source):
             self.cap.set(cv2.CAP_PROP_POS_FRAMES, 0)

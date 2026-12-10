@@ -40,11 +40,22 @@ def log(text):
     emit(k='log', text=text)
 
 
+def _plain(v):
+    """numpy の数など，json がそのままでは書けないもの"""
+    if hasattr(v, 'item'):
+        return v.item()
+    raise TypeError(f'{type(v).__name__} は JSON にできない')
+
+
 def _writer():
     while True:
         d = out_q.get()
         try:
-            sys.stdout.write(json.dumps(d, ensure_ascii=False) + '\n')
+            line = json.dumps(d, ensure_ascii=False, default=_plain)
+        except (TypeError, ValueError) as e:  # 1 つ送れなくても止まらない（止まると GUI に何も届かなくなる）
+            line = json.dumps({'k': 'log', 'text': f'送れない値を捨てた: {e}'}, ensure_ascii=False)
+        try:
+            sys.stdout.write(line + '\n')
             sys.stdout.flush()
         except OSError:
             return
@@ -101,6 +112,7 @@ def main():
     ap.add_argument('--port', required=True)
     ap.add_argument('--mode', default='camera', help='camera か，chair_fake の筋書きの名前')
     ap.add_argument('--view', action='store_true')
+    ap.add_argument('--rotate', default='-90', help='カメラの画像を時計回りに回す角度（ジグで縦長なら -90）')
     a = ap.parse_args()
 
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -180,7 +192,7 @@ def main():
             node.create_subscription(String, 'hw/status', on_hw, 10)
             st['launch'] = spawn(['ros2', 'launch', 'chair_bringup', 'robot.launch.py', f'port:={a.port}',
                                   'autostart:=false', f'perception:={"none" if scenario else "camera"}',
-                                  f'view:={"true" if a.view else "false"}'])
+                                  f'view:={"true" if a.view else "false"}', f'rotate:={a.rotate}'])
         while not quit_reason:
             poll()
     finally:

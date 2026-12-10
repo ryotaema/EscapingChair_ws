@@ -11,14 +11,17 @@
   - サーボの装填・射出の位置，射出の手順，前進の符号，指令と回転数の関係を決めて hardware.yaml（hw_bridge の設定）に保存
   - 自動テスト: 通信・非常停止・通信断・各モーター・サーボ・シリンダを順に試し，bench_results/ に記録する
   - 自動運転: robot.launch.py を起動して AUTO を始める・止める（裏方は auto_run.py）
+  - カメラ: カメラと認識だけを起動し（走らない），距離・腰の高さと座る兆候の条件を見る（裏方は cam_check.py）
   - STATUS を CSV に記録（加減速の時間を測って sim に入れる用）
 全停止は Esc かスペース，または左下の赤いボタン．ウィンドウを閉じたときも出力を全部止める．
 Pico は CMD_DRIVE が 200 ms 来ないと止まるので，この GUI が裏で 50 Hz の指令を送り続けている．
 """
 import argparse
+import base64
 import collections
 import csv
 import datetime
+import io
 import json
 import re
 import os
@@ -32,6 +35,8 @@ import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import messagebox, ttk
 
+from PIL import Image, ImageTk
+
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chair_mcu as cm  # noqa: E402
 import eject_seq  # noqa: E402
@@ -43,6 +48,10 @@ HW_YAML = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'src', 'chair_br
 WS_SETUP = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'install', 'setup.bash'))
 AUTO_MODES = {'カメラで人を認識': 'camera', '筋書き: 座ろうとして尻もち': 'sit_failed', '筋書き: フェイント': 'feint'}
 TEST_MV_MIN = 500      # 自動テストの指令の下限 [mV]．ドライバは 100 r/min（約 160 mV）より遅くは回らないので，余裕を見る
+BAG_DIR = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'bags'))  # カメラの確認の記録（perception_replay で判定し直せる）
+POSTURES = ['不明', '立つ', 'しゃがむ', '座る', '床に座る']   # PersonState.POSTURE_*
+INTENTS = ['-', '近づく', 'SIT_SIGN']                        # PersonState.INTENT_*
+FACINGS = {'?': '不明', 'FRONT': '正面', 'BACK': '後ろ', 'SIDE': '横'}  # chair_perception の classify.FACING_NAMES
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
 HW_KEYS = ['servo_hold_us', 'servo_fire_us', 'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m',
            'pulley_ratio', 'gear_ratio', 'max_mv']
@@ -62,6 +71,7 @@ DEFAULTS = {
     'test_mv': 500,        # 自動テストの走行の指令．TEST_MV_MIN より下げない
     'cyl_ms': 500,
     'cyl_duty': 100,
+    'cam_rotate': -90,     # カメラの画像を時計回りに回す角度．ジグで縦長に付けているので -90（反時計回り）
 }
 
 STATE_COLORS = {  # 立っているときの色
@@ -470,11 +480,10 @@ def port_users(port):
 class AutoRun:
     """auto_run.py（robot.launch.py の見張り役）を動かす．GUI が落ちると標準入力が閉じて，向こうが止まる"""
 
-    def __init__(self, port, mode, view):
-        args = ['--port', port, '--mode', mode] + (['--view'] if view else [])
+    def __init__(self, args, script='auto_run.py'):
         self.proc = subprocess.Popen(
             ['bash', '-c', 'source "$1" && shift && exec python3 -u "$@"', 'bash', WS_SETUP,
-             os.path.join(HERE, 'auto_run.py')] + args,
+             os.path.join(HERE, script)] + args,
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         os.set_blocking(self.proc.stdin.fileno(), False)
         self.q = queue.Queue()
@@ -552,6 +561,10 @@ class App:
         self.seq = None            # 実行中の射出・装填の手順
         self.seq_name = ''
         self.auto = None           # 自動運転中の AutoRun
+        self.cam = None            # カメラの確認中の AutoRun（cam_check.py）
+        self.cam_cfg = None
+        self.cam_det = None
+        self.cam_det_t = 0.0
         self.hw_vars = {}
         self.last_tick = time.monotonic()
 
@@ -614,7 +627,7 @@ class App:
         nb.pack(fill='both', expand=True)
         for title, fn in (('走行', self._build_drive), ('サーボ', self._build_servo), ('シリンダ', self._build_cyl),
                           ('自動テスト', self._build_tests), ('設定・射出', self._build_hw),
-                          ('自動運転', self._build_auto), ('ログ', self._build_log)):
+                          ('自動運転', self._build_auto), ('カメラ', self._build_cam), ('ログ', self._build_log)):
             f = ttk.Frame(nb, padding=8)
             nb.add(f, text=title)
             fn(f)
@@ -972,6 +985,58 @@ class App:
         self.auto_log = tk.Text(f, height=12, font=self.mono, state='disabled', wrap='none')
         self.auto_log.pack(fill='both', expand=True, pady=(6, 0))
 
+    def _build_cam(self, f):
+        top = ttk.Frame(f)
+        top.pack(fill='x')
+        self.cam_view = tk.BooleanVar(value=False)
+        ttk.Checkbutton(top, text='別のウィンドウでも表示', variable=self.cam_view, takefocus=0).pack(side='left')
+        ttk.Label(top, text='画像を回す [°]').pack(side='left', padx=(10, 2))
+        rot = tk.StringVar(value=str(self.cfg['cam_rotate']))
+        rot.trace_add('write', lambda *_: self.cfg.__setitem__('cam_rotate', int(rot.get())))
+        ttk.Combobox(top, textvariable=rot, values=['-90', '90', '0', '180'], state='readonly', width=4,
+                     takefocus=0).pack(side='left')
+        ttk.Label(top, text='記録名（空なら記録しない）').pack(side='left', padx=(10, 2))
+        self.cam_rec = tk.StringVar()
+        ttk.Entry(top, textvariable=self.cam_rec, width=14).pack(side='left')
+        self.cam_btn = ttk.Button(top, text='カメラを起動', command=self.cam_toggle, takefocus=0)
+        self.cam_btn.pack(side='left', padx=8)
+        ttk.Button(top, text='最長をやり直す', command=lambda: self.cam and self.cam.send('reset'), takefocus=0).pack(side='left')
+        ttk.Label(f, text='カメラと認識だけを起動する（椅子は走らない．Pico につながっていなくてよい）．自動運転とは同時に使えない．\n'
+                  '画像を回す: 時計回りの角度．ジグで縦長に付けているので -90．人の頭が下になるなら 90 にする（自動運転にも効く）．\n'
+                  '① 取り付けの確かめ: メジャーで 1 m・2 m の所に立ち，「距離」と比べる．立って「腰の高さ」を実際の腰（床から骨盤）と比べる．\n'
+                  '   ずれていれば perception.yaml の camera_z（高さ）・camera_pitch_deg（下向きの角度）を実測に直す．\n'
+                  '② 座る兆候: 椅子の前で座る動作をして，3 つの条件がそろって緑になるか，SIT_SIGN が何フレーム続くかを見る．',
+                  foreground='#555', justify='left').pack(anchor='w', pady=(4, 6))
+        self.cam_label = tk.Label(f, text='停止中', font=self.big, bg=OFF_COLOR, pady=6)
+        self.cam_label.pack(fill='x')
+        body = ttk.Frame(f)
+        body.pack(fill='both', expand=True, pady=(6, 0))
+        self.cam_img = tk.Label(body, text='（映像）', bg='black', fg='white', width=40)
+        self.cam_img.pack(side='right', fill='y', padx=(8, 0))
+        self.cam_photo = None
+        f = ttk.Frame(body)
+        f.pack(side='left', fill='both', expand=True)
+        grid = ttk.Frame(f)
+        grid.pack(fill='x')
+        self.cam_vals = {}
+        for i, (key, label) in enumerate((
+                ('dist', '距離（求め方）'), ('hip', '腰の高さ'), ('ref', '立ったときの腰（推定）'), ('drop', '腰が下がった量'),
+                ('vel', '腰の上下の速さ（＋ = 上）'), ('approach', '近づく速さ（− = 近づく）'),
+                ('posture', '姿勢 / 意図'), ('facing', '向き'), ('seen', '見えている点（腰 / 足首）'), ('n', '人数'), ('perf', '推論 / 遅れ'))):
+            ttk.Label(grid, text=label).grid(row=i, column=0, sticky='w', padx=(0, 4))
+            v = ttk.Label(grid, text='-', font=self.mono, width=18, anchor='w')
+            v.grid(row=i, column=1, sticky='w')
+            self.cam_vals[key] = v
+        conds = ttk.LabelFrame(f, text='座る兆候の条件（近い ＋「腰が速く下がる・下がった」か「後ろを向いた」で SIT_SIGN）', padding=4)
+        conds.pack(fill='x', pady=(6, 0))
+        self.cam_lamps = {}
+        for key in ('near', 'down', 'drop', 'turned', 'run'):
+            lb = tk.Label(conds, text='-', bg=OFF_COLOR, width=34, relief='groove', pady=3)
+            lb.pack(fill='x', pady=1)
+            self.cam_lamps[key] = lb
+        self.cam_log = tk.Text(f, height=5, width=40, font=self.mono, state='disabled', wrap='none')
+        self.cam_log.pack(fill='both', expand=True, pady=(6, 0))
+
     def _build_log(self, f):
         self.log = tk.Text(f, height=20, font=self.mono, state='disabled')
         self.log.pack(fill='both', expand=True)
@@ -1283,6 +1348,9 @@ class App:
         if self.auto:
             self.auto.stop()
             return
+        if self.cam:
+            messagebox.showwarning('カメラの確認中', '自動運転もカメラを使うので，先に「カメラ」タブで終了してください')
+            return
         port = self.port_var.get().strip()
         if not port or not os.path.exists(port):
             messagebox.showwarning('Pico が無い', f'ポート {port or "（未選択）"} がありません．USB を確かめて「再検索」を押してください')
@@ -1300,7 +1368,7 @@ class App:
             return
         self.hist.clear()
         self.cfg['port'] = port
-        self.auto = AutoRun(port, AUTO_MODES[self.auto_mode.get()], self.auto_view.get())
+        self.auto = AutoRun(['--port', port, '--mode', AUTO_MODES[self.auto_mode.get()], '--rotate', str(self.cfg['cam_rotate'])] + (['--view'] if self.auto_view.get() else []))
         self.auto_btn.configure(text='終了')
         self.conn_label.configure(text='自動運転（ROS が接続）', bg='#1e88e5', fg='white')
         self.logline(f'自動運転を起動: {self.auto_mode.get()}')
@@ -1398,6 +1466,112 @@ class App:
         self.conn_label.configure(text='未接続', bg=OFF_COLOR, fg='black')
         self.logline('自動運転を終了（手動で動かすには「接続」）')
 
+    # ---------------- カメラの確認 ----------------
+    def cam_toggle(self):
+        if self.cam:
+            self.cam.stop()
+            return
+        if self.auto:
+            messagebox.showwarning('自動運転中', '自動運転もカメラを使うので，先に「自動運転」タブで終了してください')
+            return
+        if not os.path.exists(WS_SETUP):
+            messagebox.showerror('起動できない', f'{WS_SETUP} がありません．先に colcon build --base-paths src --symlink-install')
+            return
+        name = re.sub(r'[^0-9A-Za-z_.-]', '_', self.cam_rec.get().strip())
+        if name:
+            name += datetime.datetime.now().strftime('_%Y%m%d_%H%M%S')
+        args = ['--rotate', str(self.cfg['cam_rotate'])] + (['--view'] if self.cam_view.get() else []) + (['--record', name, '--bag-dir', BAG_DIR] if name else [])
+        self.cam_cfg = self.cam_det = None
+        self.cam = AutoRun(args, script='cam_check.py')
+        self.cam_btn.configure(text='終了')
+        self.logline('カメラの確認を起動' + (f'（記録 {os.path.join(BAG_DIR, name)}）' if name else ''))
+
+    def _cam_logline(self, text):
+        t = self.cam_log
+        t.configure(state='normal')
+        t.insert('end', text + '\n')
+        t.delete('1.0', 'end-300l')
+        t.see('end')
+        t.configure(state='disabled')
+
+    def _tick_cam(self, now):
+        c = self.cam
+        c.send('ping')
+        jpg = None
+        while not c.q.empty():
+            d = c.q.get()
+            k = d.get('k')
+            if k == 'img':
+                jpg = d['jpg']  # 溜まっていたら最後の 1 枚だけ出す
+            elif k == 'log':
+                self._cam_logline(d['text'])
+            elif k == 'cfg':
+                self.cam_cfg = d
+                self._cam_logline(f"判定の値: 距離 {d['near']} m 以内，腰が {d['speed']} m/s より速く下がる，"
+                                  f"{d['drop']} m 以上下がった，{d['need']} フレーム続けて（取り付け camera_z {d['camera_z']} m，"
+                                  f"camera_pitch_deg {d['camera_pitch_deg']}°）")
+            elif k == 'det':
+                self.cam_det, self.cam_det_t = d, now
+        if c.stop_t and c.alive and now - c.stop_t > AUTO_KILL_S:
+            c.kill()
+        if jpg:
+            self.cam_photo = ImageTk.PhotoImage(Image.open(io.BytesIO(base64.b64decode(jpg))))
+            self.cam_img.configure(image=self.cam_photo, text='', width=0)
+        if not c.alive:
+            self.cam = None
+            self.cam_photo = None
+            self.cam_img.configure(image='', text='（映像）', width=40)
+            self.cam_btn.configure(text='カメラを起動')
+            self.cam_label.configure(text='停止中', bg=OFF_COLOR)
+            self.logline('カメラの確認を終了')
+            return
+        d = self.cam_det if self.cam_det and now - self.cam_det_t < 1.0 else None
+        cfg = self.cam_cfg or {}
+        x = d and d.get('target')
+        f2 = lambda v, u='': '-' if v is None else f'{v:+.2f}{u}' if u == ' m/s' else f'{v:.2f}{u}'  # noqa: E731
+        if c.stop_t:
+            text, color = '終了しています…', '#fb8c00'
+        elif d is None:
+            text, color = '起動しています…（認識の結果がまだ来ない）', '#fdd835'
+        elif not x:
+            text, color = '人が見えていない', '#90caf9'
+        elif x['intent'] == 2:
+            text, color = f"#{x['id']}  SIT_SIGN（座る兆候）", '#e53935'
+        else:
+            text, color = f"#{x['id']}  {f2(x['dist'], ' m')}  {POSTURES[x['posture']]}", '#43a047'
+        self.cam_label.configure(text=text, bg=color)
+        v = self.cam_vals
+        v['n'].configure(text=str(d['n']) if d else '-')
+        v['perf'].configure(text=f"{d['inf_ms']:.0f} / {d['lat_ms']:.0f} ms" if d else '-')
+        if x:
+            v['dist'].configure(text=f"{f2(x['dist'], ' m')}（{x['src']}）")
+            v['hip'].configure(text=f2(x['hip'], ' m'))
+            v['ref'].configure(text=f2(x['ref'], ' m'))
+            v['drop'].configure(text=f2(x['drop_m'], ' m'))
+            v['vel'].configure(text=f2(x['vel'], ' m/s'))
+            v['approach'].configure(text=f2(x['approach'], ' m/s'))
+            v['posture'].configure(text=f"{POSTURES[x['posture']]} / {INTENTS[x['intent']]}")
+            v['seen'].configure(text=f"{x['hips_seen']}/2 / {x['ankles_seen']}/2")
+            sf = x.get('since_front')
+            v['facing'].configure(text=f"{FACINGS.get(x.get('facing'), '?')}（正面から {sf:.1f} s）" if sf is not None
+                                  else FACINGS.get(x.get('facing'), '?'))
+        else:
+            for key in v:
+                if key not in ('n', 'perf'):
+                    v[key].configure(text='-')
+        on, off = '#43a047', OFF_COLOR
+        lamps = self.cam_lamps
+        lamps['near'].configure(text=f"近い（{cfg.get('near', '?')} m 以内）", bg=on if x and x['near'] else off)
+        lamps['down'].configure(text=f"腰が速く下がる（{cfg.get('speed', '?')} m/s）", bg=on if x and x['down'] else off)
+        lamps['drop'].configure(text=f"腰が下がった（{cfg.get('drop', '?')} m）", bg=on if x and x['drop'] else off)
+        lamps['turned'].configure(text=f"後ろを向いた（正面から {cfg.get('back_s', '?')} s 以内）"
+                                  + ('' if cfg.get('on_back') else '【今は使わない設定】'),
+                                  bg=(on if cfg.get('on_back') else '#a5d6a7') if x and x.get('turned') else off)
+        need = cfg.get('need', 0)
+        run, best = (d['run'], d['best']) if d else (0, 0)
+        lamps['run'].configure(text=f'SIT_SIGN 連続 {run}（最長 {best}）/ {need} で逃げる',
+                               bg='#e53935' if run and run >= need else '#fdd835' if run else '#43a047' if best >= need > 0 else off)
+
     # ---------------- 周期処理 ----------------
     def tick(self):
         try:
@@ -1417,6 +1591,8 @@ class App:
             self.conn_label.configure(text='切れた', bg='#e53935', fg='white')
             messagebox.showerror('通信が切れた', f'{err}\nUSB を確かめて，もう一度「接続」を押してください')
             return
+        if self.cam:
+            self._tick_cam(now)
         if self.auto:
             self._tick_auto(now)
             self._draw_graph()
@@ -1547,6 +1723,8 @@ class App:
         self.disconnect()
         if self.auto:  # 標準入力が閉じると，auto_run.py が ROS ごと止めて終わる
             self.auto.stop()
+        if self.cam:
+            self.cam.stop()
         self.root.destroy()
 
 
