@@ -13,8 +13,8 @@ hw_bridge:
     pulley_ratio: 2.857       # 未定（ギヤの出力軸 → 車輪）
     sign_l: 1                 # 前進のときの符号（＋ = CW）．動作テストの「走行 L / R」で決める．L / R は実際の車輪（chair_mcu.py の SWAP_LR）
     sign_r: -1
-    mv_per_motor_rpm: 1.57    # 仮（12/8 の記録 3300 mV で約 2105 r/min の 1 点から）．動作テストの「指令と回転数」で測る
-    mv_offset: 0.0
+    mv_per_motor_rpm: 1.209   # 仮（12/8 の記録 3300 mV で約 2105 r/min の 1 点から）．動作テストの「指令と回転数」で測る
+    mv_offset: 370.8
     max_mv: 4700              # 3300 を超えると，ドライバの速度のつまみの速さ（INT.VR）で走る．Pico は 4700 で切る
 
     # --- 射出機構 ---
