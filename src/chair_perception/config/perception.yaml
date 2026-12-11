@@ -26,7 +26,7 @@ perception:
     distance_noise_per_m2: 0.02      # 距離の観測誤差 σ = 0.03 + これ × 距離²（要実測）
 
     # 座る兆候
-    sit_sign_max_distance_m: 1.0
+    sit_sign_max_distance_m: 0.8      # カメラから．座面の先は 0.55 m なので，その 0.25 m 手前まで（12/11: 1.0 m の所で後ろ向きにしゃがむフェイントで逃げていた）
     sit_sign_hip_speed_mps: 0.25
     sit_sign_min_drop_m: 0.08
     # 近づいてきて後ろを向いたら座る兆候（真上に近い画角では座る瞬間の腰が取れないため）．値は記録を見て決める
