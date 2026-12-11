@@ -19,12 +19,17 @@ hw_bridge:
 
     # --- 射出機構 ---
     # シリンダで座布団を押し上げきってから，サーボでリンクを振って投げる（押し上げきらないと投げられない構造）
-    servo_hold_us: 2100       # 装填の位置（リンクを戻した位置）[µs]．0 = 未定（パルスを出さない）．chair_gui.py のサーボのタブで決める
+    servo_hold_us: 2130       # 装填の位置（リンクを戻した位置）[µs]．0 = 未定（パルスを出さない）．chair_gui.py のサーボのタブで決める
     servo_fire_us: 1350       # 投げ終わりの位置（リンクを振り切った位置）[µs]
     # 手順の書き方は firmware/chair_fw/host/eject_seq.py．時間はハード班と決める（今は仮）
-    # 射出：押し上げ済みなら eject_steps だけ，そうでなければ arm_steps → eject_steps
-    arm_steps: ["cyl extend 1500", "wait_cyl 2.5"]   # 押し上げきる（全ストローク約 1 秒より長く伸ばす．止まらなければ投げずに失敗）
+    # 座布団は何枚か重ねて入れ，投げるたびに 1 枚分ずつ押し上げる（hw_bridge の cushion.py）．
+    # シリンダの位置は「0 点（一番下まで縮めた）から速さ 100% で伸ばした時間」．12/11 に測った: 1 枚のとき 4800 ms，2 枚のとき 3400 ms
+    cushions_per_load: 2      # 座布団を入れるときの枚数（3 枚まで．robot.launch.py の cushions:=N で変えられる．behavior にも同じ値が渡る）
+    cushion_top_ms: 4800      # 残り 1 枚のとき，0 点から伸ばす時間（一番上の座布団が投げる高さに来る）
+    cushion_step_ms: 1400     # 座布団 1 枚分（残り n 枚のときは cushion_top_ms − cushion_step_ms × (n − 1)）
+    # 射出：押し上げ済みなら eject_steps だけ，そうでなければ残りの枚数に合わせて押し上げてから eject_steps
+    arm_steps: ["cyl extend 4800", "wait_cyl 5.8"]   # GUI の「① 押し上げきる」用（0 点から 1 枚分）．hw_bridge は使わない（枚数から組み立てる）
     eject_steps: ["servo fire", "wait 0.5", "servo hold", "wait 0.5"]   # 投げてリンクを戻す
-    arm_after_eject: true     # 投げてリンクを戻したら，続けて arm_steps（次に備えて押し上げておく）
+    arm_after_eject: true     # 投げてリンクを戻したら，座布団が残っていれば続けて次の 1 枚を押し上げておく
     reload_steps: ["servo hold", "wait 0.5", "cyl retract 7000", "wait_cyl 7.5"]   # 座布団を入れられるようにする（全ストローク約 5.6 秒より長く縮める）
     home_on_start: false      # true なら，つないだら reload_steps を実行する（シリンダが動くので注意）

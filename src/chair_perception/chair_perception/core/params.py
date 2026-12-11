@@ -50,6 +50,9 @@ class PerceptionParams:
     # 近づいてきて後ろを向いたら座る兆候（座る瞬間は腰が画角から外れて「腰が下がる」が取れないことがある）
     sit_sign_on_back: bool = False        # まだ値を決めていないので既定は使わない
     sit_sign_back_after_front_s: float = 3.0  # 正面を向いて見えてから、この秒数以内に後ろを向いたときだけ
+    # 後ろ向きのまま近づいてくる人（正面を見せない）も、近づく速さがこれより速ければ座る兆候にする。0 で無効。
+    # 歩き去る人（離れていく）は含まない
+    sit_sign_back_approach_mps: float = 0.0
 
     # --- 向き（左右の肩の並びと、顔が見えるか。classify.facing） ---
     facing_face_score: float = 0.3        # 鼻・目の確からしさの最大がこれ以上なら「顔が見えている」

@@ -3,13 +3,15 @@
   cmd_vel（Twist）        → 左右の速度指令 [mV] にして CMD_DRIVE（50 Hz）．cmd_timeout_s 来なければ 0
   safety/status           ← STATUS の ESTOP・DRIVE_POWER．STATUS が来ていないときは配信しない（behavior が EMERGENCY に入る）
   ejector/eject（Trigger） 射出を始める．始められたら，終わるのを待たずに成功を返す．
-                          押し上げ済みなら eject_steps だけ（すぐ投げる），そうでなければ arm_steps → eject_steps．
-                          arm_after_eject なら，投げてリンクを戻したあと，次に備えて arm_steps まで続ける
+                          押し上げ済みなら eject_steps だけ（すぐ投げる），そうでなければ押し上げてから投げる．
+                          arm_after_eject なら，投げてリンクを戻したあと，座布団が残っていれば次の 1 枚を押し上げる
   ejector/fire（Trigger）  投げるだけ（eject_steps）．シリンダは動かさない（コントローラで手で押し上げたとき用）
-  ejector/arm（Trigger）   押し上げる手順（arm_steps）．座布団を入れたあとに呼べば，次の射出がすぐ投げるだけになる
-  ejector/reload（Trigger）座布団を入れられるようにする手順（reload_steps）．リンクを戻してシリンダを縮める，など
+  ejector/arm（Trigger）   残りの枚数に合わせて，一番上の座布団を投げる高さまで押し上げる（cushion.py）．
+                          位置が分からないときは先に 0 点まで縮める．座布団を入れたあとに呼べば，次の射出がすぐ投げるだけになる
+  ejector/reload（Trigger）座布団を入れられるようにする手順（reload_steps）．リンクを戻してシリンダを 0 点まで縮める．
+                          終わったら，残りの枚数を cushions_per_load にする（その枚数を入れる前提）
   manual/cyl（Int8）        手でシリンダを動かす（+1 伸ばす，-1 縮める，0 止める）．来ている間だけ動く（0.3 秒で止める）．
-                          射出などの手順の実行中は効かない．動かしたら押し上げ済みではなくなる
+                          射出などの手順の実行中は効かない．動かしたらシリンダの位置は分からなくなる（次の押し上げは 0 点から）
   hw/alarm_reset（Trigger）ドライバのアラーム解除（止まっているときだけ Pico が受け付ける）
   hw/status（String）      STATUS などを JSON で 5 Hz（ログ・表示用）
 
@@ -27,11 +29,11 @@ from std_msgs.msg import Int8, String
 from std_srvs.srv import Trigger
 
 from . import eject_seq
+from .cushion import CushionStack
 from .kinematics import DriveParams, max_speed_mps, twist_to_mv
 from .mcu_link import Link, find_ports
 
 # シリンダで座布団を押し上げきってから，サーボでリンクを振って投げる（押し上げきらないと投げられない構造）
-DEFAULT_ARM = ['cyl extend 1500', 'wait_cyl 2.5']
 DEFAULT_EJECT = ['servo fire', 'wait 0.5', 'servo hold', 'wait 0.5']
 DEFAULT_RELOAD = ['servo hold', 'wait 0.5', 'cyl retract 1500', 'wait_cyl 2.5']
 
@@ -49,10 +51,17 @@ class HwBridge(Node):
         self.arm_after_eject = d('arm_after_eject', True).value
         self.home_on_start = d('home_on_start', False).value
         names = {'servo_hold_us': self.servo_hold_us, 'servo_fire_us': self.servo_fire_us}
-        self.steps = {k: self._parse(f'{k}_steps', list(d(f'{k}_steps', v).value), names)
-                      for k, v in (('arm', DEFAULT_ARM), ('eject', DEFAULT_EJECT), ('reload', DEFAULT_RELOAD))}
-        self.armed = False  # 押し上げきったのを確かめたあと，シリンダを動かしていない
-        self.seq_parts = ()
+        self.names = names
+        lines = {k: list(d(f'{k}_steps', v).value) for k, v in (('eject', DEFAULT_EJECT), ('reload', DEFAULT_RELOAD))}
+        self.steps = {k: self._parse(f'{k}_steps', v, names) for k, v in lines.items()}  # 読めるか確かめる
+        d('arm_steps', ['']).value  # GUI 用（hw_bridge は使わない．押し上げは cushion.py が組み立てる）
+        self.stack = CushionStack(per_load=d('cushions_per_load', 2).value, top_ms=d('cushion_top_ms', 4800).value,
+                                  step_ms=d('cushion_step_ms', 1400).value,
+                                  home_lines=lines['reload'], eject_lines=lines['eject'])
+        bad = self.stack.check()
+        if bad:
+            self.get_logger().error(f'座布団の設定がおかしい: {bad}')
+        self.seq_after = (None, self.stack.count)  # 手順がうまく終わったときの (シリンダの位置, 残りの枚数)
 
         self.link = None
         self.next_connect = 0.0
@@ -110,7 +119,7 @@ class HwBridge(Node):
         self.get_logger().info(f'Pico とつながった: {port} {info or "（INFO の応答なし）"}')
         self.connected_once = True
         self.last_flags = None
-        self.armed = False  # つながる前のシリンダの位置は分からない
+        self.stack.pos_ms = None  # つながる前のシリンダの位置は分からない
         if self.servo_hold_us > 0:
             self.link.servo(self.servo_hold_us)  # 起動直後に装填の位置を出す（急に動かないように）
         if self.home_on_start and self.steps['reload'] is not None:
@@ -133,31 +142,36 @@ class HwBridge(Node):
         return self.link.fresh_status() if self.link else None
 
     def _eject_parts(self):
-        parts = ('eject',) if self.armed else ('arm', 'eject')
+        parts = ('eject',) if self.stack.armed else ('arm', 'eject')
         return parts + ('arm',) if self.arm_after_eject else parts
 
     def _begin(self, parts):
-        self.seq_parts = parts
+        lines, pos, n = self.stack.plan(parts)
         self.seq_name = '+'.join(parts)
-        self.seq = eject_seq.Sequence([st for p in parts for st in self.steps[p]], self.link)
-        self.armed = False  # 終わるまではシリンダの位置を当てにしない
+        self.seq = eject_seq.Sequence(eject_seq.parse(lines, self.names), self.link)
+        self.seq_after = (pos, n)
+        # 枚数は始めた時点で減らす（behavior も射出を始めた時点で数える）．位置は終わるまで当てにしない
+        self.stack.count, self.stack.pos_ms = n, None
+        self.get_logger().info(f'[{self.seq_name}] {" / ".join(lines) or "（することなし）"}')
 
     def _end(self, failed=''):
-        """手順が終わった・止めたとき．押し上げで終わったときだけ押し上げ済みにする"""
+        """手順が終わった・止めたとき．うまく終わったときだけシリンダの位置が分かる"""
         if self.seq is None:
             return
         if failed:
             self.get_logger().error(f'[{self.seq_name}] 失敗: {failed}（済み: {" / ".join(self.seq.log) or "-"}）')
         else:
-            self.get_logger().info(f'[{self.seq_name}] 終わった: {" / ".join(self.seq.log)}')
-            cyl = [p for p in self.seq_parts if any(st[0] == 'cyl' for st in self.steps[p])]
-            self.armed = bool(cyl) and cyl[-1] == 'arm'
+            self.stack.pos_ms, self.stack.count = self.seq_after
+            self.get_logger().info(f'[{self.seq_name}] 終わった: {" / ".join(self.seq.log)}'
+                                   f'（座布団 残り {self.stack.count} 枚，押し上げ {"済み" if self.stack.armed else "まだ"}）')
         self.seq = None
 
     def _start_seq(self, parts, res):
         s = self._status()
         name = '+'.join(parts)
-        bad = [p for p in parts if self.steps[p] is None]
+        bad = [p for p in parts if p in self.steps and self.steps[p] is None]
+        if 'arm' in parts and self.steps['reload'] is None:
+            bad.append('reload')  # 押し上げは 0 点に縮めるのに reload_steps を使う
         if bad:
             res.success, res.message = False, f'{bad[0]}_steps が読めない（hardware.yaml を直す）'
         elif s is None:
@@ -225,7 +239,7 @@ class HwBridge(Node):
             if d != self.jog_dir or now - self.jog_sent >= 0.1:
                 self.link.cyl('extend' if d > 0 else 'retract', 250, self.cyl_jog_duty)
                 self.jog_sent = now
-                self.armed = False
+                self.stack.pos_ms = None
         elif self.jog_dir and self.seq is None:
             self.link.cyl('stop', 0, 100)
         self.jog_dir = d
@@ -233,7 +247,7 @@ class HwBridge(Node):
     def _publish_status(self):
         s = self._status()
         d = {'connected': self.link is not None, 'mv': self.mv, 'sequence': self.seq_name if self.seq else '',
-             'armed': self.armed}
+             'armed': self.stack.armed, 'cushions': self.stack.count, 'cyl_pos_ms': self.stack.pos_ms}
         if s:
             d.update(s)
         self.status_pub.publish(String(data=json.dumps(d)))

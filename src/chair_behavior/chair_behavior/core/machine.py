@@ -35,7 +35,7 @@ class ChairContext:
     actuators: Actuators
     now: float = 0.0
     events: set[str] = field(default_factory=set)
-    ejected: bool = False
+    cushions: int = -1  # 座布団の残りの枚数（-1 なら params.cushions_per_load．起動したときは入っている前提）
     manual_cmd: tuple[float, float] = (0.0, 0.0)
     # 走行指令の出力。毎 tick 0 に戻してから状態が書き込む（書かなければ停止）
     cmd_linear: float = 0.0
@@ -43,6 +43,15 @@ class ChairContext:
     dt: float = 0.0
     # AUTO に入った位置からの前後のずれ [m]（走行指令の積算．前が正）
     offset_m: float = 0.0
+
+    def __post_init__(self):
+        if self.cushions < 0:
+            self.cushions = self.params.cushions_per_load
+
+    @property
+    def ejected(self) -> bool:
+        """座布団が残っていない（入れ直すまで逃げない）"""
+        return self.cushions <= 0
 
 
 class ManualState(State[ChairContext]):
@@ -220,10 +229,10 @@ class ChairBehavior:
             self.fsm.start(ctx, now)
         # 再装填は AUTO 外（人が椅子を触れる状態）でのみ受け付ける
         if "cmd_reload" in events and not self.fsm.is_active("AUTO"):
-            ctx.ejected = False
-        # 手動で射出した（コントローラなど）．座布団なしで逃げないように，射出済みにする
+            ctx.cushions = self.params.cushions_per_load
+        # 手動で射出した（コントローラなど）．座布団なしで逃げないように，1 枚減らす
         if "cmd_ejected" in events and not self.fsm.is_active("AUTO"):
-            ctx.ejected = True
+            ctx.cushions = max(0, ctx.cushions - 1)
 
         record = self.fsm.step(ctx, events, now)
         if self.fsm.is_active("AUTO"):

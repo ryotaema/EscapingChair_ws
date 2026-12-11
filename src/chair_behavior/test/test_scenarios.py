@@ -349,3 +349,35 @@ def test_ejected_command_is_ignored_in_auto():
     h.command("ejected")
     h.run(0.2)
     assert not h.bh.ctx.ejected
+
+
+def _escape_once(h):
+    assert h.run(1.0, "near") == "WARY"
+    assert h.run(0.5, "sit_sign") == "ESCAPE"
+    h.run(2.0)
+    h.run(1.0, "on_floor")
+    h.run(4.0, "far")
+    h.run(3.0)
+
+
+def test_two_cushions_escape_twice_then_stop():
+    h = Harness(cushions_per_load=2)
+    assert h.bh.ctx.cushions == 2
+    h.command("auto")
+    h.run(1.0, "far")
+    _escape_once(h)
+    assert h.act.ejects == 1 and h.bh.ctx.cushions == 1 and not h.bh.ctx.ejected
+    _escape_once(h)
+    assert h.act.ejects == 2 and h.bh.ctx.cushions == 0 and h.bh.ctx.ejected
+    h.run(1.0, "near")
+    h.run(1.0, "sit_sign")
+    assert "ESCAPE" not in h.states[-30:]  # 残っていなければ逃げない
+    h.command("manual")
+    h.command("reload")
+    assert h.bh.ctx.cushions == 2
+
+
+def test_manual_eject_takes_one_of_two():
+    h = Harness(cushions_per_load=2)
+    h.command("ejected")
+    assert h.bh.ctx.cushions == 1 and not h.bh.ctx.ejected

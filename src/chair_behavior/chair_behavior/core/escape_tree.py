@@ -57,7 +57,7 @@ class EjectCushion(py_trees.behaviour.Behaviour):
         elapsed = self.ctx.now - self._start
         if self._handle is None:
             if self.ctx.ejected:
-                self.feedback_message = "射出済みのためスキップ"
+                self.feedback_message = "座布団が残っていないのでスキップ"
                 return Status.SUCCESS
             if elapsed < max(p.eject_delay_s, p.eject_confirm_s):
                 return Status.RUNNING
@@ -65,7 +65,7 @@ class EjectCushion(py_trees.behaviour.Behaviour):
             if p.eject_confirm_s > 0.0 and not ({"sit_sign", "on_floor", "seated"} & self.ctx.events):
                 self.feedback_message = "座る兆候が続かないので射出しない"
                 return Status.SUCCESS
-            self.ctx.ejected = True
+            self.ctx.cushions = max(0, self.ctx.cushions - 1)
             self._handle = self.ctx.actuators.eject()
         if not self._handle.done():
             return Status.FAILURE if elapsed > p.eject_delay_s + p.eject_timeout_s else Status.RUNNING

@@ -9,7 +9,7 @@ perception:
     # カメラの取り付け（base_link 基準。URDF の仮置きと同じ値。実機が決まったら合わせる）
     camera_x: -0.07
     camera_z: 0.86
-    camera_pitch_deg: 20.0
+    camera_pitch_deg: 40.0
     camera_hfov_deg: 68.0    # 前カメラを 640x480 で使うとき（キャリブレーションの値）
     # レンズ歪み．camera_node に calibration_file を渡せば CameraInfo で届くので，ここは使わない．
     # CameraInfo が来ない入力（歪み係数がすべて 0 のとき）にだけ使う．値は小数で書く（0 ではなく 0.0）
@@ -32,6 +32,7 @@ perception:
     # 近づいてきて後ろを向いたら座る兆候（真上に近い画角では座る瞬間の腰が取れないため）．値は記録を見て決める
     sit_sign_on_back: false
     sit_sign_back_after_front_s: 3.0   # 正面を向いて見えてから，この秒数以内に後ろを向いたときだけ
+    sit_sign_back_approach_mps: 0.1    # 後ろ向きのまま，この速さより速く近づいてくる人も（正面を見ていなくても）．0 で無効．離れていく人は含まない
     # 向き（左右の肩の並び＋顔が見えるか）
     facing_face_score: 0.3
     facing_min_ratio: 0.2              # |左肩 x − 右肩 x| ÷ 体の幅 がこれ未満なら横向き

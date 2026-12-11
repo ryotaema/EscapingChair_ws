@@ -33,16 +33,30 @@ def _parse_overrides(text):
     return out
 
 
+def _hw_value(path, key, default):
+    import yaml
+    with open(path) as f:
+        doc = yaml.safe_load(f) or {}
+    for node in doc.values():
+        return (node or {}).get("ros__parameters", {}).get(key, default)
+    return default
+
+
 def _setup(context):
     cfg = context.launch_configurations
     share = get_package_share_directory("chair_bringup")
-    hw_params = [cfg["hardware"] or os.path.join(share, "config", "hardware.yaml")]
+    hw_yaml = cfg["hardware"] or os.path.join(share, "config", "hardware.yaml")
+    hw_params = [hw_yaml]
     if cfg["port"]:
         hw_params.append({"port": cfg["port"]})
+    # 座布団の枚数は hw_bridge（押し上げる高さ）と behavior（残りがなければ逃げない）の両方に同じ値を渡す
+    cushions = int(cfg["cushions"]) if cfg["cushions"] else _hw_value(hw_yaml, "cushions_per_load", 1)
+    hw_params.append({"cushions_per_load": cushions})
     actions = [
         Node(package="chair_behavior", executable="behavior_node", name="behavior",
              parameters=[os.path.join(share, "config", "behavior.yaml"),
-                         {"autostart": cfg["autostart"].lower() == "true"}, _parse_overrides(cfg["behavior"])],
+                         {"autostart": cfg["autostart"].lower() == "true", "cushions_per_load": cushions},
+                         _parse_overrides(cfg["behavior"])],
              output="screen"),
         Node(package="chair_hw", executable="hw_bridge", name="hw_bridge", parameters=hw_params, output="screen"),
     ]
@@ -79,6 +93,7 @@ def generate_launch_description():
         DeclareLaunchArgument("scenario", default_value="", description="perception:=fake のときの筋書き"),
         DeclareLaunchArgument("port", default_value="", description="Pico のポート（空なら hardware.yaml の値か自動）"),
         DeclareLaunchArgument("hardware", default_value="", description="hw_bridge のパラメータ（空なら同梱の hardware.yaml）"),
+        DeclareLaunchArgument("cushions", default_value="", description="座布団を入れるときの枚数（空なら hardware.yaml の cushions_per_load）"),
         DeclareLaunchArgument("autostart", default_value="false", description="true なら起動してすぐ AUTO"),
         DeclareLaunchArgument("joy", default_value="false", description="true ならコントローラで手動操作（game_controller_node ＋ joy_teleop）"),
         DeclareLaunchArgument("joy_config", default_value="", description="コントローラの割り当て（空なら同梱の joy.yaml）"),

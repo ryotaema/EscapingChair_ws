@@ -1,7 +1,7 @@
 # コントローラで手動操作（robot.launch.py joy:=true）．番号は game_controller_node（SDL の GameController）の標準の並び．
 # （joy_node はコントローラごとの生の番号なので使わない）
 # 押したボタン・倒したスティックの番号は ros2 topic echo /joy で確かめる．違っていたらここを直す．
-# ボタン名は「PS / Logitech F310」．F310 は背面のスイッチを X（XInput）にする（D だと番号が変わる）．12/11 に F310 で全部の番号を確かめた
+# ボタン名は「PS / Logitech F310・Xbox 360（同じ並び）」．F310 は背面のスイッチを X（XInput）にする（D だと番号が変わる）．12/11 に F310 で全部の番号を確かめた
 game_controller_node:
   ros__parameters:
     device_id: 0

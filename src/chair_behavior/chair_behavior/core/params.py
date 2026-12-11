@@ -44,7 +44,8 @@ class BehaviorParams:
     # > 0 にすると，逃走開始からこの時間たっても座る兆候が続くときだけ射出する（フェイントで無駄にしない代わりに遅れる）
     eject_confirm_s: float = 0.0
     eject_timeout_s: float = 1.0
-    require_cushion_for_escape: bool = True  # 射出済み（未装填）なら逃げない（座布団なしで床に落とさない）
+    require_cushion_for_escape: bool = True  # 座布団が残っていなければ逃げない（座布団なしで床に落とさない）
+    cushions_per_load: int = 1  # 座布団を入れたとき（behavior/reload）の枚数．射出するたびに 1 枚減る．hardware.yaml と同じ値（robot.launch.py が渡す）
 
     # --- 元の位置に戻る（RETURN） ---
     # 走行指令を積算して，AUTO に入った位置からの前後のずれを覚える（車輪のすべりは無視）．

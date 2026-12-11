@@ -40,6 +40,7 @@ from PIL import Image, ImageTk
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chair_mcu as cm  # noqa: E402
 import eject_seq  # noqa: E402
+import pad as padlib  # noqa: E402
 from mcu_link import Link, find_ports  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -542,6 +543,10 @@ class App:
         self.link = None
         self.jog = None            # (l, r)：押している間だけ
         self.ramp = [0.0, 0.0]     # 加速・減速をかけた今の指令 [mV]
+        self.pad = padlib.Pad()    # コントローラ（pad.py）
+        self.pad_block = False     # 全停止のあと，LB を一度離すまでコントローラで走らない
+        self.pad_cyl = 0           # コントローラでシリンダを動かしている向き
+        self.pad_cyl_sent = 0.0
         self.jog_release_id = None
         self.hold_until = 0.0      # スライダーの出力を出す期限
         self.brake_until = 0.0    # 瞬時停止（BRAKE）を出す期限
@@ -708,6 +713,14 @@ class App:
                   '全停止・瞬時停止はすぐ止まる．\n'
                   '左右とも 3300 mV を超えると高速（つまみの速さ）に切り替わるので，そこから先はドライバのつまみの加速になる．',
                   foreground='#555').pack(anchor='w', pady=(2, 8))
+
+        pf = ttk.Frame(f)
+        pf.pack(fill='x', pady=(0, 6))
+        self.pad_label = ttk.Label(pf, text='', font=self.big)
+        self.pad_label.pack(side='left')
+        ttk.Label(pf, text='  LB＋左スティック上下 前後，右スティック左右 旋回（ふつうは「速さ」，LT を引くと「指令の上限」まで）．'
+                  '十字キー上下 シリンダ，B 射出（② 投げてリンクを戻す）',
+                  foreground='#555', wraplength=560, justify='left').pack(side='left')
 
         jog = ttk.LabelFrame(f, text='押している間だけ動く（矢印キーでも可）', padding=8)
         jog.pack(fill='x')
@@ -1107,6 +1120,8 @@ class App:
         self.seq = None
         self.jog = None
         self.hold_until = 0.0
+        self.pad_block = True
+        self.pad_cyl = 0
         self.sl_l.set(0)
         self.sl_r.set(0)
         self.brake_until = time.monotonic() + 1.0
@@ -1125,6 +1140,26 @@ class App:
         self.jog = None
         self.hold_until = 0.0
         self.brake_until = time.monotonic() + 1.0
+
+    def _pad_ejector(self, ps, now):
+        """コントローラの十字キーでシリンダ，B で射出．テスト・手順の実行中は効かない"""
+        busy = self.test_gen is not None or self.seq is not None
+        d = 0 if busy else ps.cyl
+        if d:
+            if d != self.pad_cyl or now - self.pad_cyl_sent >= 0.1:
+                # 250 ms ずつの指令を出し直す（GUI が固まっても 250 ms で止まる）
+                self.link.cyl('extend' if d > 0 else 'retract', 250, self.cfg['cyl_duty'])
+                if d != self.pad_cyl:
+                    self.logline(f'コントローラ: シリンダ {"伸ばす" if d > 0 else "縮める"}')
+                self.pad_cyl_sent = now
+                self.cyl_dir, self.cyl_duty, self.cyl_sent_t, self.cyl_homing = d, self.cfg['cyl_duty'], now, False
+        elif self.pad_cyl and not busy:
+            self.link.cyl('stop')
+            self.logline('コントローラ: シリンダ 止める')
+        self.pad_cyl = d
+        if ps.fire and not busy:
+            self.logline('コントローラ: 射出')
+            self.run_seq('eject_steps')
 
     def _ramp_step(self, l, r, dt):
         """走行タブの指令を，加速・減速の時間に合わせて少しずつ変える"""
@@ -1475,7 +1510,8 @@ class App:
         else:
             text, color = st['state'], '#90caf9'
         self.auto_label.configure(text=text, bg=color)
-        self.auto_sub.configure(text=f"{st['t']:.1f} 秒　直近の遷移: {st['last'] or '-'}　座布団: {'射出済み' if st['ejected'] else 'あり'}"
+        cushion = 'なし（入れ直すまで逃げない）' if st['ejected'] else f"残り {st.get('cushions', '?')} 枚"
+        self.auto_sub.configure(text=f"{st['t']:.1f} 秒　直近の遷移: {st['last'] or '-'}　座布団: {cushion}"
                                 + (f"　押し上げ: {'済み' if s.get('armed') else 'まだ'}" if s else '')
                                 + (f"　【射出機構が動作中: {s['sequence']}】" if s and s.get('sequence') else '')
                                 + ('' if s else '　【Pico と通信していない】') if st else '')
@@ -1636,14 +1672,27 @@ class App:
         if not link:
             return
 
-        # 走行の指令を決める（テスト ＞ 押している間 ＞ スライダー ＞ 0）
+        # コントローラ
+        ps = self.pad.poll()
+        if not ps.deadman:
+            self.pad_block = False
         lim = int(self.cfg['limit_mv'])
+        pad_lr = (0, 0)
+        if not self.pad_block:
+            pad_lr = padlib.mix(ps, lim if ps.turbo else int(self.cfg['jog_mv']), self.cfg['sign_l'], self.cfg['sign_r'])
+        text = self.pad.status() + ('（全停止のあと：LB を一度離す）' if self.pad_block and ps.deadman else '')
+        if self.pad_label.cget('text') != text:
+            self.pad_label.configure(text=text)
+
+        # 走行の指令を決める（テスト ＞ 押している間 ＞ コントローラ ＞ スライダー ＞ 0）
         brake = False
         if self.test_gen:
             self._step_test()
             l, r, brake = self.test_cmd or (0, 0, False)
         elif self.jog:
             l, r = self.jog
+        elif ps.deadman and not self.pad_block:
+            l, r = pad_lr
         elif now < self.hold_until:
             l, r = self.sl_l.get(), self.sl_r.get()
         else:
@@ -1660,6 +1709,7 @@ class App:
         if link.heartbeat:
             link.drive(l, r, brake or now < self.brake_until, hold_s=0.3)  # GUI が固まったら 0.3 秒で 0
         self.hold_label.configure(text=f'出している（残り {self.hold_until - now:.1f} s）' if self.hold_until else '')
+        self._pad_ejector(ps, now)
 
         s = link.fresh_status()
         ok = s is not None

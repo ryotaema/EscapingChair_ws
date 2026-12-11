@@ -114,6 +114,7 @@ class BehaviorNode(Node):
         state.last_transition = last.name if last else ""
         state.time_in_state = self.behavior.fsm.time_in(result.state, now)
         state.ejected = self.behavior.ctx.ejected
+        state.cushions = max(0, min(255, self.behavior.ctx.cushions))
         self.state_pub.publish(state)
 
 

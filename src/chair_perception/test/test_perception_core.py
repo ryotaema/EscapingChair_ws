@@ -334,3 +334,16 @@ def test_back_without_front_is_not_sit_sign():
     """カメラの後ろから来て、背を向けたまま椅子の前を通る人（正面を見ていない）"""
     r = run_sequence(_turn_frames(front=False), PerceptionParams(sit_sign_on_back=True))
     assert all(t.j.intent != INTENT_SIT_SIGN for t in r)
+
+
+def test_backing_in_without_front_is_sit_sign_when_enabled():
+    """後ろ向きのまま椅子に近づいてくる人（正面を見せない）"""
+    r = run_sequence(_turn_frames(front=False), PerceptionParams(sit_sign_on_back=True, sit_sign_back_approach_mps=0.1))
+    assert sum(t.j.intent == INTENT_SIT_SIGN for t in r) >= 3
+
+
+def test_walking_away_with_back_is_not_sit_sign():
+    """椅子の前から背を向けて離れていく人"""
+    frames = [(0.5 + 0.8 * i / 15, 0.9, False) for i in range(30)]
+    r = run_sequence(frames, PerceptionParams(sit_sign_on_back=True, sit_sign_back_approach_mps=0.1))
+    assert all(t.j.intent != INTENT_SIT_SIGN for t in r)

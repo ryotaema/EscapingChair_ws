@@ -145,7 +145,7 @@ def main():
                 st['scenario'] = spawn([os.path.join(get_package_prefix('chair_fake'), 'lib', 'chair_fake', 'fake_perception'),
                                         '--ros-args', '-p', f'scenario:={scenario}'])
         st['auto'] = auto
-        emit(k='state', state=m.state, path=m.path, last=m.last_transition, t=m.time_in_state, ejected=m.ejected)
+        emit(k='state', state=m.state, path=m.path, last=m.last_transition, t=m.time_in_state, ejected=m.ejected, cushions=m.cushions)
 
     def on_hw(m):
         emit(k='hw', s=json.loads(m.data))

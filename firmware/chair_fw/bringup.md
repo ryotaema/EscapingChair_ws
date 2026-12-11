@@ -144,7 +144,7 @@ ros2 topic echo /hw/status                                 # Pico の状態（JS
 - hw_bridge は起動したときに，サーボに装填の位置を出す（`servo_hold_us` が 0 のときは出さない）．
 
 ### コントローラで動かす
-PS のコントローラ（DUALSHOCK 4，DualSense，PS 用のプロコンなど）か Logitech F310 を USB か Bluetooth でつなぐ．
+PS のコントローラ（DUALSHOCK 4，DualSense，PS 用のプロコンなど）か Logitech F310，Xbox 360 のコントローラ（互換品を含む）を USB か Bluetooth でつなぐ．Xbox 360 のものは F310 と同じボタン名・番号．
 F310 は背面のスイッチを **X**（XInput）にする（D だとボタンの番号が変わる）．F310 のボタンは次のように読み替える（番号は同じ．12/11 に確かめた）．
 
 | PS | L1 | R1 | ○ | △ | × | □ | SHARE | OPTIONS | PS |
