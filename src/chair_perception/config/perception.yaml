@@ -30,7 +30,7 @@ perception:
     sit_sign_hip_speed_mps: 0.25
     sit_sign_min_drop_m: 0.08
     # 近づいてきて後ろを向いたら座る兆候（真上に近い画角では座る瞬間の腰が取れないため）．値は記録を見て決める
-    sit_sign_on_back: false
+    sit_sign_on_back: true
     sit_sign_back_after_front_s: 0.0   # 正面を向いて見えてから，この秒数以内に後ろを向いたときだけ．0 で使わない
                                        # （12/11 の記録：近くで振り向いて立っているだけの人でも出るので，後ろ向きで下がってくるときだけにした）
     sit_sign_back_near_m: 0.7          # 後ろ向きでこれより近ければ止まっていても（座る人は 0.5〜0.6 m で振り向いて止まる．振り返って立つだけの人は 0.8 m より遠かった）．0 で無効
