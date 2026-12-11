@@ -60,11 +60,16 @@ CONFIG_PATH = os.path.expanduser('~/.config/chair_gui.json')
 TICK_MS = 50
 CYL_MM_PER_S = 100.0   # 電動シリンダの速さ（duty 100%．protocol.md の約 100 mm/s）
 CYL_STROKE_MM = 100.0  # 推定位置の上限の目安
+CYL_HOME_MS = 8000     # 「端まで縮める（0 点）」で縮める時間．全ストローク（約 5.6 秒，12/10 に測った）より長く．端で止まってから時間が来ると 0 点にする
+RAMP_REF_MV = 3300     # 加速・減速の時間の基準（この指令の差を何秒で変えるか）
+CYL_MS_MAX = 10000     # シリンダのタブの「時間」の上限（ファームは 65535 ms まで受け付ける）
 
 DEFAULTS = {
     'port': '',
     'limit_mv': 1000,      # 走行の指令の上限（安全のため．0〜4700）
     'jog_mv': 500,
+    'acc_s': 0.0,          # 走行タブの加速の時間（0 → RAMP_REF_MV にかける秒．0 = ソフトでは変えない）
+    'dec_s': 0.0,          # 減速の時間（RAMP_REF_MV → 0）
     'sign_l': 1,           # 前進のときの左右の符号（取り付けの向き．段 7 で決める）
     'sign_r': -1,
     'hold_s': 3.0,
@@ -536,6 +541,7 @@ class App:
             self.cfg['port'] = port
         self.link = None
         self.jog = None            # (l, r)：押している間だけ
+        self.ramp = [0.0, 0.0]     # 加速・減速をかけた今の指令 [mV]
         self.jog_release_id = None
         self.hold_until = 0.0      # スライダーの出力を出す期限
         self.brake_until = 0.0    # 瞬時停止（BRAKE）を出す期限
@@ -549,6 +555,7 @@ class App:
         self.csv_file = None
         self.csv_writer = None
         self.cyl_pos = 0.0
+        self.cyl_ms_total = 0.0    # 0 点から伸ばした時間の合計（速さ 100% に換算．画面の 50 ms ごとに数えるので ±50 ms くらいずれる）
         self.cyl_zeroed = False
         self.cyl_dir = 0
         self.cyl_duty = 100
@@ -689,6 +696,17 @@ class App:
             ttk.Radiobutton(top, text=f'{v:+d}', value=v, variable=self.sign_r, takefocus=0,
                             command=lambda: self.cfg.__setitem__('sign_r', self.sign_r.get())).pack(side='left')
         ttk.Label(f, text='＋ = CW（ドライバの向き）．前進で CW か CCW かは取り付けで決まるので，自動テストの「走行 L / R」で確かめて合わせる．',
+                  foreground='#555').pack(anchor='w', pady=(2, 0))
+        acc = ttk.Frame(f)
+        acc.pack(fill='x', pady=(4, 0))
+        ttk.Label(acc, text='加速 [s]').pack(side='left')
+        self._spin(acc, 'acc_s', 0.0, 10.0, 0.1, cast=float).pack(side='left', padx=(2, 12))
+        ttk.Label(acc, text='減速 [s]').pack(side='left')
+        self._spin(acc, 'dec_s', 0.0, 10.0, 0.1, cast=float).pack(side='left', padx=2)
+        ttk.Label(f, text=f'加速・減速: 指令を 0 ↔ {RAMP_REF_MV} mV 変えるのにかける秒（このタブで手で動かすときだけ．自動テスト・自動運転には効かない）．\n'
+                  '0 = ソフトでは変えない．ドライバの加速・減速のつまみより速くはならないので，つまみは短くしておく．'
+                  '全停止・瞬時停止はすぐ止まる．\n'
+                  '左右とも 3300 mV を超えると高速（つまみの速さ）に切り替わるので，そこから先はドライバのつまみの加速になる．',
                   foreground='#555').pack(anchor='w', pady=(2, 8))
 
         jog = ttk.LabelFrame(f, text='押している間だけ動く（矢印キーでも可）', padding=8)
@@ -894,7 +912,7 @@ class App:
         row = ttk.Frame(f)
         row.pack(fill='x')
         ttk.Label(row, text='時間 [ms]').pack(side='left')
-        self._spin(row, 'cyl_ms', 0, 3000, 50).pack(side='left', padx=(2, 12))
+        self._spin(row, 'cyl_ms', 0, CYL_MS_MAX, 50).pack(side='left', padx=(2, 12))
         ttk.Label(row, text='速さ [%]').pack(side='left')
         self._spin(row, 'cyl_duty', 10, 100, 10).pack(side='left', padx=2)
         row2 = ttk.Frame(f)
@@ -1108,6 +1126,21 @@ class App:
         self.hold_until = 0.0
         self.brake_until = time.monotonic() + 1.0
 
+    def _ramp_step(self, l, r, dt):
+        """走行タブの指令を，加速・減速の時間に合わせて少しずつ変える"""
+        out = []
+        for i, tgt in enumerate((l, r)):
+            cur = self.ramp[i]
+            if cur * tgt < 0:
+                tgt = 0  # 向きを変えるときは，まず 0 まで減速
+            up = abs(tgt) > abs(cur)
+            sec = float(self.cfg['acc_s' if up else 'dec_s'])
+            step = abs(tgt - cur) if sec <= 0 else RAMP_REF_MV / sec * dt
+            cur += max(-step, min(step, tgt - cur))
+            self.ramp[i] = cur
+            out.append(int(round(cur)))
+        return out
+
     def _dir(self, d, v):
         sl, sr = self.cfg['sign_l'], self.cfg['sign_r']
         return {'fwd': (sl * v, sr * v), 'back': (-sl * v, -sr * v),
@@ -1174,7 +1207,8 @@ class App:
         self.logline(f'シリンダ {action} {ms} ms {duty}%')
 
     def cyl_home(self):
-        self.send_cyl('retract', 0, 100)
+        # 時間 0（次の指令まで）だと CYL_MOVING が消えず 0 点にならないので，全ストロークより長い時間で縮める
+        self.send_cyl('retract', CYL_HOME_MS, 100)
         self.cyl_homing = True
 
     # ---------------- 自動テスト ----------------
@@ -1593,6 +1627,8 @@ class App:
             return
         if self.cam:
             self._tick_cam(now)
+        if self.auto or not link:
+            self.ramp = [0.0, 0.0]  # GUI から走らせていない間は 0（あとで古い値から動き出さない）
         if self.auto:
             self._tick_auto(now)
             self._draw_graph()
@@ -1617,6 +1653,10 @@ class App:
         if l or r:
             self.brake_until = 0.0
         l, r = clamp(l, lim), clamp(r, lim)
+        if self.test_gen or brake or now < self.brake_until:
+            self.ramp = [float(l), float(r)]  # テスト・瞬時停止・全停止はそのまま
+        else:
+            l, r = self._ramp_step(l, r, min(dt, 0.2))
         if link.heartbeat:
             link.drive(l, r, brake or now < self.brake_until, hold_s=0.3)  # GUI が固まったら 0.3 秒で 0
         self.hold_label.configure(text=f'出している（残り {self.hold_until - now:.1f} s）' if self.hold_until else '')
@@ -1646,9 +1686,11 @@ class App:
         if moving and self.cyl_dir:
             self.cyl_pos += self.cyl_dir * CYL_MM_PER_S * self.cyl_duty / 100 * dt
             self.cyl_pos = max(0.0, min(CYL_STROKE_MM, self.cyl_pos))
+            self.cyl_ms_total = max(0.0, self.cyl_ms_total + self.cyl_dir * self.cyl_duty / 100 * dt * 1000)
         elif ok and self.cyl_dir and now - self.cyl_sent_t > 0.3:  # 動き終わった
             if self.cyl_dir == -1 and self.cyl_homing:
                 self.cyl_pos, self.cyl_zeroed = 0.0, True
+                self.cyl_ms_total = 0.0
             self.cyl_dir = 0
             self.cyl_homing = False
         self._draw_cyl()
@@ -1678,7 +1720,7 @@ class App:
 
     def _draw_cyl(self):
         tag = '' if self.cyl_zeroed else '（0 点未合わせ）'
-        self.cyl_label.configure(text=f'推定位置 約 {self.cyl_pos:4.0f} mm {tag}')
+        self.cyl_label.configure(text=f'推定位置 約 {self.cyl_pos:4.0f} mm　0 点から伸ばした時間 {self.cyl_ms_total:5.0f} ms（速さ 100% に換算）{tag}')
         c = self.cyl_bar
         c.delete('all')
         w = int(c['width'])

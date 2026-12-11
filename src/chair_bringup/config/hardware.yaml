@@ -26,5 +26,5 @@ hw_bridge:
     arm_steps: ["cyl extend 1500", "wait_cyl 2.5"]   # 押し上げきる（全ストローク約 1 秒より長く伸ばす．止まらなければ投げずに失敗）
     eject_steps: ["servo fire", "wait 0.5", "servo hold", "wait 0.5"]   # 投げてリンクを戻す
     arm_after_eject: true     # 投げてリンクを戻したら，続けて arm_steps（次に備えて押し上げておく）
-    reload_steps: ["servo hold", "wait 0.5", "cyl retract 1500", "wait_cyl 2.5"]   # 座布団を入れられるようにする
+    reload_steps: ["servo hold", "wait 0.5", "cyl retract 7000", "wait_cyl 7.5"]   # 座布団を入れられるようにする（全ストローク約 5.6 秒より長く縮める）
     home_on_start: false      # true なら，つないだら reload_steps を実行する（シリンダが動くので注意）

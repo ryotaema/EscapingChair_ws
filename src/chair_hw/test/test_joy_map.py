@@ -10,8 +10,8 @@ def buttons(*pressed):
     return b
 
 
-def axes(lx=0.0, ly=0.0, rx=0.0, ry=0.0):
-    return [lx, ly, rx, ry, 0.0, 0.0]
+def axes(lx=0.0, ly=0.0, rx=0.0, ry=0.0, lt=0.0):
+    return [lx, ly, rx, ry, lt, 0.0]
 
 
 def test_no_drive_without_deadman():
@@ -29,6 +29,16 @@ def test_drive_with_deadman_and_turbo():
     assert out.linear == -c.turbo_linear_mps
 
 
+def test_turbo_with_trigger():
+    c = JoyConfig(button_turbo=-1, axis_turbo=4)
+    m = JoyMapper(c)
+    assert m.update(axes(ly=1.0), buttons(L1, R1), 'MANUAL').linear == c.max_linear_mps  # R1 は使わない
+    assert m.update(axes(ly=1.0, lt=-0.3), buttons(L1), 'MANUAL').linear == c.max_linear_mps  # 浅い
+    assert m.update(axes(ly=1.0, lt=-1.0), buttons(L1), 'MANUAL').linear == c.turbo_linear_mps
+    assert m.update(axes(ly=1.0, lt=1.0), buttons(L1), 'MANUAL').linear == c.turbo_linear_mps  # 符号はどちらでも
+    assert m.update(axes(ly=1.0, lt=-1.0), buttons(), 'MANUAL').linear == 0.0  # L1 なしでは走らない
+
+
 def test_deadzone_and_small_tilt_is_slow():
     c = JoyConfig()
     m = JoyMapper(c)
@@ -37,17 +47,14 @@ def test_deadzone_and_small_tilt_is_slow():
     assert 0.0 < small < 0.5 * c.max_linear_mps
 
 
-def test_eject_needs_deadman_and_manual_and_fires_once():
+def test_eject_is_fire_only_in_manual_and_fires_once():
     m = JoyMapper(JoyConfig())
-    out = m.update(axes(), buttons(CIRCLE), 'MANUAL')
-    assert out.services == () and out.refused[0][0] == 'eject'
-    m.update(axes(), buttons(), 'MANUAL')
-    out = m.update(axes(), buttons(L1, CIRCLE), 'WATCH')
+    out = m.update(axes(), buttons(CIRCLE), 'WATCH')
     assert out.services == () and 'MANUAL' in out.refused[0][1]
-    m.update(axes(), buttons(L1), 'MANUAL')
-    out = m.update(axes(), buttons(L1, CIRCLE), 'MANUAL')
-    assert out.services == ('ejector/eject',)
-    out = m.update(axes(), buttons(L1, CIRCLE), 'MANUAL')  # 押しっぱなしでは 2 回目を呼ばない
+    m.update(axes(), buttons(), 'MANUAL')
+    out = m.update(axes(), buttons(CIRCLE), 'MANUAL')  # L1 は要らない
+    assert out.services == ('ejector/fire',)
+    out = m.update(axes(), buttons(CIRCLE), 'MANUAL')  # 押しっぱなしでは 2 回目を呼ばない
     assert out.services == ()
 
 
@@ -56,7 +63,7 @@ def test_cylinder_only_while_held_in_manual():
     assert m.update(axes(), buttons(L1, UP), 'MANUAL').cyl == 1
     assert m.update(axes(), buttons(L1, DOWN), 'MANUAL').cyl == -1
     assert m.update(axes(), buttons(L1, UP, DOWN), 'MANUAL').cyl == 0
-    assert m.update(axes(), buttons(UP), 'MANUAL').cyl == 0
+    assert m.update(axes(), buttons(UP), 'MANUAL').cyl == 1  # L1 は要らない
     assert m.update(axes(), buttons(L1, UP), 'AUTO').cyl == 0
 
 

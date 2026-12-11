@@ -2,7 +2,8 @@
 
 ボタンとスティックの番号は game_controller_node（SDL の GameController）の標準の並び．PS のコントローラでは
   ボタン: 0 ×，1 ○，2 □，3 △，4 SHARE / CREATE，5 PS，6 OPTIONS，9 L1，10 R1，11〜14 十字キー（上・下・左・右）
-  軸:     0 左スティック 左右，1 左スティック 上下，2 右スティック 左右，3 右スティック 上下（上・左が ＋）
+  軸:     0 左スティック 左右，1 左スティック 上下，2 右スティック 左右，3 右スティック 上下（上・左が ＋），4 L2 / LT，5 R2 / RT
+Logitech F310（XInput）では ×→A，○→B，□→X，△→Y，SHARE→BACK，OPTIONS→START，PS→ロゴ，L1→LB，R1→RB（同じ番号）．
 コントローラによって違うことがあるので，ros2 topic echo /joy で確かめて joy.yaml で変える．
 """
 from dataclasses import dataclass
@@ -16,16 +17,17 @@ class JoyConfig:
     sign_angular: float = 1.0     # 左に倒して左旋回にならなければ -1
     max_linear_mps: float = 0.2   # ふつうの最高速度
     max_angular_rps: float = 1.0
-    turbo_linear_mps: float = 0.5  # R1 を押している間
+    turbo_linear_mps: float = 0.5  # 速くするボタンかトリガを押している間
     turbo_angular_rps: float = 2.0
     deadzone: float = 0.1
     button_deadman: int = 9       # L1：押している間だけ走る・射出機構を動かせる
-    button_turbo: int = 10        # R1
-    button_eject: int = 1         # ○ 射出
+    button_turbo: int = 10        # R1（-1 で使わない）
+    axis_turbo: int = -1          # トリガで速くする（4 = L2 / LT．-1 で使わない）．半分より深く引いたら
+    button_eject: int = 1         # ○ 射出（サーボで投げるだけ．シリンダは動かさない）
     button_arm: int = 3           # △ 押し上げる
     button_reload: int = 0        # × 座布団を入れられるようにする（リンクを戻して縮める）
     button_loaded: int = 2        # □ 座布団を入れたことを behavior に伝える
-    button_cyl_up: int = 11       # 十字キー 上：押している間シリンダを伸ばす
+    button_cyl_up: int = 11       # 十字キー 上：押している間シリンダを伸ばす（MANUAL のとき．L1 は要らない）
     button_cyl_down: int = 12     # 十字キー 下：縮める
     button_auto: int = 6          # OPTIONS（L1 と一緒に）：AUTO
     button_manual: int = 4        # SHARE：MANUAL（いつでも．止めたいとき）
@@ -34,7 +36,7 @@ class JoyConfig:
 
 # ボタン → (呼ぶサービス, L1 が要るか, MANUAL のときだけか)
 ACTIONS = {
-    'eject': ('ejector/eject', True, True),
+    'eject': ('ejector/fire', False, True),   # サーボで投げてリンクを戻すだけ（押し上げはしない）
     'arm': ('ejector/arm', True, True),
     'reload': ('ejector/reload', True, True),
     'loaded': ('behavior/reload', False, True),
@@ -80,14 +82,14 @@ class JoyMapper:
         manual = state == 'MANUAL'
         out.deadman = deadman
         if deadman:
-            turbo = bool(_get(buttons, c.button_turbo))
+            turbo = bool(_get(buttons, c.button_turbo)) or abs(_get(axes, c.axis_turbo, 0.0)) > 0.5
             lin_max = c.turbo_linear_mps if turbo else c.max_linear_mps
             ang_max = c.turbo_angular_rps if turbo else c.max_angular_rps
             out.linear = c.sign_linear * lin_max * _shape(_get(axes, c.axis_linear, 0.0), c.deadzone)
             out.angular = c.sign_angular * ang_max * _shape(_get(axes, c.axis_angular, 0.0), c.deadzone)
-            if manual:
-                up, down = _get(buttons, c.button_cyl_up), _get(buttons, c.button_cyl_down)
-                out.cyl = 1 if up and not down else -1 if down and not up else 0
+        if manual:
+            up, down = _get(buttons, c.button_cyl_up), _get(buttons, c.button_cyl_down)
+            out.cyl = 1 if up and not down else -1 if down and not up else 0
         services, refused = [], []
         for name, (srv, need_deadman, need_manual) in ACTIONS.items():
             i = getattr(c, f'button_{name}')

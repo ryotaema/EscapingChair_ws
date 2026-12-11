@@ -2,10 +2,10 @@
 
   走行          manual/cmd_vel（Twist）→ behavior が MANUAL のときだけ cmd_vel に出す
   シリンダ      manual/cyl（Int8：+1 伸ばす，-1 縮める）→ hw_bridge
-  射出など      ejector/eject・arm・reload，behavior/auto・manual・reset・reload を呼ぶ．
+  射出など      ejector/fire・arm・reload，behavior/auto・manual・reset・reload を呼ぶ．
                 射出できたら behavior/ejected も呼ぶ（射出済みにして，座布団を入れるまで逃げないようにする）
 
-L1 を押している間だけ走る．射出・押し上げ・シリンダは L1 と一緒に，behavior が MANUAL のときだけ．
+L1 を押している間だけ走る（L2 / LT で最高速）．射出（サーボだけ）・十字キーのシリンダは behavior が MANUAL のときだけ（L1 は要らない）．
 コントローラの入力が joy_timeout_s 来なくなったら（線が抜けた，電池切れ）止める．
 """
 import dataclasses
@@ -14,6 +14,7 @@ import time
 import rclpy
 from chair_interfaces.msg import RobotState
 from geometry_msgs.msg import Twist
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from sensor_msgs.msg import Joy
 from std_msgs.msg import Int8
@@ -42,9 +43,9 @@ class JoyTeleop(Node):
         srvs = [srv for srv, _, _ in ACTIONS.values()] + ['behavior/ejected']
         self.clients_ = {srv: self.create_client(Trigger, srv) for srv in srvs}
         self.create_timer(0.05, self._tick)
-        self.get_logger().info('L1 を押しながら左スティック（前後）と右スティック（旋回）で走る．R1 で速く．'
-                               '○ 射出，△ 押し上げ，× 座布団を入れられるように，十字キー上下 シリンダ（どれも L1 と一緒に，MANUAL のとき），'
-                               '□ 座布団を入れた，SHARE MANUAL，L1＋OPTIONS AUTO，L1＋PS 復帰')
+        self.get_logger().info('LB を押しながら左スティック（前後）と右スティック（旋回）で走る．LT で最高速．'
+                               'MANUAL のとき：B 射出（サーボ），十字キー上下 シリンダ，LB＋Y 押し上げ，LB＋A 座布団を入れられるように，'
+                               'X 座布団を入れた．BACK MANUAL，LB＋START AUTO，LB＋ロゴ 復帰')
 
     def _on_joy(self, msg: Joy):
         self.joy_t = time.monotonic()
@@ -72,7 +73,7 @@ class JoyTeleop(Node):
             self.get_logger().error(f'{srv}: 応答なし')
         elif res.success:  # rclpy は同じ行から重要度を変えて出すと例外になるので，行を分ける
             self.get_logger().info(f'{srv}: {res.message}')
-            if srv == 'ejector/eject':
+            if srv in ('ejector/eject', 'ejector/fire'):
                 self._call('behavior/ejected')  # behavior に射出済みと伝える（座布団なしで逃げないように）
         else:
             self.get_logger().warn(f'{srv}: {res.message}')
@@ -102,7 +103,7 @@ def main(args=None):
     node = JoyTeleop()
     try:
         rclpy.spin(node)
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, ExternalShutdownException):  # Ctrl+C・launch の終了（SIGTERM）
         pass
     finally:
         node.destroy_node()

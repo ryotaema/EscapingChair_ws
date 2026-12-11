@@ -5,6 +5,7 @@
   ejector/eject（Trigger） 射出を始める．始められたら，終わるのを待たずに成功を返す．
                           押し上げ済みなら eject_steps だけ（すぐ投げる），そうでなければ arm_steps → eject_steps．
                           arm_after_eject なら，投げてリンクを戻したあと，次に備えて arm_steps まで続ける
+  ejector/fire（Trigger）  投げるだけ（eject_steps）．シリンダは動かさない（コントローラで手で押し上げたとき用）
   ejector/arm（Trigger）   押し上げる手順（arm_steps）．座布団を入れたあとに呼べば，次の射出がすぐ投げるだけになる
   ejector/reload（Trigger）座布団を入れられるようにする手順（reload_steps）．リンクを戻してシリンダを縮める，など
   manual/cyl（Int8）        手でシリンダを動かす（+1 伸ばす，-1 縮める，0 止める）．来ている間だけ動く（0.3 秒で止める）．
@@ -73,6 +74,7 @@ class HwBridge(Node):
         self.create_subscription(Twist, 'cmd_vel', self._on_cmd, 10)
         self.create_subscription(Int8, 'manual/cyl', lambda m: setattr(self, 'jog', (m.data, time.monotonic())), 10)
         self.create_service(Trigger, 'ejector/eject', lambda q, r: self._start_seq(self._eject_parts(), r))
+        self.create_service(Trigger, 'ejector/fire', lambda q, r: self._start_seq(('eject',), r))
         self.create_service(Trigger, 'ejector/arm', lambda q, r: self._start_seq(('arm',), r))
         self.create_service(Trigger, 'ejector/reload', lambda q, r: self._start_seq(('reload',), r))
         self.create_service(Trigger, 'hw/alarm_reset', self._on_alarm_reset)
