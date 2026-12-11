@@ -109,7 +109,8 @@ class Judge:
             'posture': int(x.posture), 'intent': int(x.intent),
             'hips_seen': sum(s >= thr for s in sc[11:13]), 'ankles_seen': sum(s >= thr for s in sc[15:17]),
             'near': fin(dist) and dist <= p.sit_sign_max_distance_m,
-            'down': fin(vel) and vel < -p.sit_sign_hip_speed_mps,
+            # classify.judge と同じ：正面を向いているなら腰が下がっても座る兆候にしない（sit_sign_descend_skip_front）
+            'down': fin(vel) and vel < -p.sit_sign_hip_speed_mps and not (p.sit_sign_descend_skip_front and f == FACING_FRONT),
             'drop': fin(hip) and ref - hip > p.sit_sign_min_drop_m,
             'drop_m': ref - hip if fin(hip) else None,
             'facing': FACING_NAMES[f],

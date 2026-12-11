@@ -87,7 +87,8 @@ def judge(track: Track, p: PerceptionParams) -> Judgement:
         (back_now and track.last_seen - track.last_front_t <= p.sit_sign_back_after_front_s)
         or ((back_now or back_recent) and backing_in)
         or ((back_now or back_recent) and math.isfinite(dist) and dist <= p.sit_sign_back_near_m))
-    if near and ((descending and dropped) or turned):
+    sinking = descending and dropped and not (p.sit_sign_descend_skip_front and track.facing == FACING_FRONT)
+    if near and (sinking or turned):
         j.intent = INTENT_SIT_SIGN
     elif math.isfinite(j.approach_mps) and j.approach_mps < -p.approach_speed_mps:
         j.intent = INTENT_APPROACH

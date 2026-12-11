@@ -362,3 +362,14 @@ def test_back_standing_farther_is_not_sit_sign():
     p = PerceptionParams(sit_sign_on_back=True, sit_sign_back_after_front_s=0.0, sit_sign_back_near_m=0.7,
                          sit_sign_back_approach_mps=0.2)
     assert all(t.j.intent != INTENT_SIT_SIGN for t in run_sequence(frames, p))
+
+
+def test_crouch_facing_chair_is_not_sit_sign():
+    """椅子の方を向いたまましゃがむ（非常停止ボタンに手を伸ばす）のは座る兆候にしない．背を向けてなら座る兆候"""
+    fps = 15
+    def frames(facing):
+        return ([(0.8, 0.9, facing)] * fps + [(0.8, 0.9 - 0.3 * i / fps, facing) for i in range(fps)]
+                + [(0.8, 0.6, facing)] * fps)
+    p = PerceptionParams(sit_sign_descend_skip_front=True)
+    assert all(t.j.intent != INTENT_SIT_SIGN for t in run_sequence(frames(True), p))
+    assert sum(t.j.intent == INTENT_SIT_SIGN for t in run_sequence(frames(False), p)) >= 5

@@ -1754,7 +1754,7 @@ class App:
         on, off = '#43a047', OFF_COLOR
         lamps = self.cam_lamps
         lamps['near'].configure(text=f"近い（{cfg.get('near', '?')} m 以内）", bg=on if x and x['near'] else off)
-        lamps['down'].configure(text=f"腰が速く下がる（{cfg.get('speed', '?')} m/s）", bg=on if x and x['down'] else off)
+        lamps['down'].configure(text=f"腰が速く下がる（{cfg.get('speed', '?')} m/s．正面向きは除く）", bg=on if x and x['down'] else off)
         lamps['drop'].configure(text=f"腰が下がった（{cfg.get('drop', '?')} m）", bg=on if x and x['drop'] else off)
         lamps['turned'].configure(text=f"後ろ向きで {cfg.get('back_near', '?')} m 以内か，{cfg.get('back_mps', '?')} m/s より速く下がる"
                                   + ('' if cfg.get('on_back') else '【今は使わない設定】'),
