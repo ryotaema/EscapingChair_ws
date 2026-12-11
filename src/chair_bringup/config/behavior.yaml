@@ -3,7 +3,7 @@ behavior:
   ros__parameters:
     tick_rate_hz: 20.0
     wary_distance_m: 1.2
-    sit_sign_on_frames: 3
+    sit_sign_on_frames: 8         # 約 0.5 秒（15 fps）．12/11 の記録で，近くで振り返った人の短い誤検出（最長 5 フレーム）を逃げないように
     wary_timeout_s: 5.0
     escape_linear_mps: -0.31
     escape_duration_s: 2.0

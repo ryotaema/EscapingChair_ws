@@ -11,7 +11,7 @@ from typing import Optional
 import numpy as np
 
 from .camera import CameraModel
-from .classify import FACING_FRONT, Judgement, facing, judge
+from .classify import FACING_BACK, FACING_FRONT, Judgement, facing, judge
 from .features import BodyMeasurement, measure
 from .params import PerceptionParams
 from .tracker import Tracker
@@ -54,7 +54,7 @@ class Pipeline:
         tracks = self.tracker.update(t, [c[2] for c in cands])
         out = FrameResult()
         for (k, s, m), tr in zip(cands, tracks):
-            tr.note_facing(t, facing(k, s, self.p), FACING_FRONT)
+            tr.note_facing(t, facing(k, s, self.p), FACING_FRONT, FACING_BACK)
             out.people.append(PersonResult(tr.track_id, k, s, m, judge(tr, self.p)))
         out.target_index = self._select_target(out.people)
         return out

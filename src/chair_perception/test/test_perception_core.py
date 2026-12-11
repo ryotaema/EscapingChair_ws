@@ -347,3 +347,18 @@ def test_walking_away_with_back_is_not_sit_sign():
     frames = [(0.5 + 0.8 * i / 15, 0.9, False) for i in range(30)]
     r = run_sequence(frames, PerceptionParams(sit_sign_on_back=True, sit_sign_back_approach_mps=0.1))
     assert all(t.j.intent != INTENT_SIT_SIGN for t in r)
+
+
+def test_back_standing_near_is_sit_sign_when_enabled():
+    """座る人は椅子のすぐ前（0.56 m）で振り向いて止まる"""
+    frames = [(0.56, 0.9, True)] * 15 + [(0.56, 0.9, False)] * 15
+    p = PerceptionParams(sit_sign_on_back=True, sit_sign_back_after_front_s=0.0, sit_sign_back_near_m=0.7)
+    assert sum(t.j.intent == INTENT_SIT_SIGN for t in run_sequence(frames, p)) >= 5
+
+
+def test_back_standing_farther_is_not_sit_sign():
+    """振り返って立っているだけの人（0.9 m）"""
+    frames = [(0.9, 0.9, True)] * 15 + [(0.9, 0.9, False)] * 15
+    p = PerceptionParams(sit_sign_on_back=True, sit_sign_back_after_front_s=0.0, sit_sign_back_near_m=0.7,
+                         sit_sign_back_approach_mps=0.2)
+    assert all(t.j.intent != INTENT_SIT_SIGN for t in run_sequence(frames, p))

@@ -19,29 +19,29 @@ def test_targets_match_measurement():
 
 def test_reload_then_arm_extends_from_zero():
     s = stack()
-    lines, pos, n = s.plan(('reload', 'arm'))
+    lines, pos, n, ready = s.plan(('reload', 'arm'))
     assert ext(lines) == ['cyl extend 3400'] and pos == 3400 and n == 2
 
 
 def test_unknown_position_homes_first():
     s = stack()  # 起動直後（位置が分からない）
-    lines, pos, n = s.plan(('arm',))
+    lines, pos, n, ready = s.plan(('arm',))
     assert lines[:4] == HOME and ext(lines) == ['cyl extend 3400'] and pos == 3400
 
 
 def test_eject_then_arm_next_one_by_one_step():
-    s = stack(pos_ms=3400)
+    s = stack(pos_ms=3400, ready=True)
     assert s.armed
-    lines, pos, n = s.plan(('eject', 'arm'))
+    lines, pos, n, ready = s.plan(('eject', 'arm'))
     assert lines[:4] == EJECT and ext(lines) == ['cyl extend 1400'] and 'cyl retract 7000' not in lines
     assert pos == 4800 and n == 1
 
 
 def test_last_cushion_does_not_arm_after_eject():
-    s = stack(count=1, pos_ms=4800)
-    lines, pos, n = s.plan(('eject', 'arm'))
+    s = stack(count=1, pos_ms=4800, ready=True)
+    lines, pos, n, ready = s.plan(('eject', 'arm'))
     assert lines == EJECT and n == 0 and pos == 4800
-    s.count, s.pos_ms = n, pos
+    s.count, s.pos_ms, s.ready = n, pos, ready
     assert not s.armed
 
 
@@ -49,7 +49,24 @@ def test_three_cushions_fit_and_check():
     s = stack()
     s.per_load = 3
     assert s.check() == ''
-    lines, pos, n = s.plan(('reload', 'arm', 'eject', 'arm', 'eject', 'arm', 'eject', 'arm'))
+    lines, pos, n, ready = s.plan(('reload', 'arm', 'eject', 'arm', 'eject', 'arm', 'eject', 'arm'))
     assert ext(lines) == ['cyl extend 2000', 'cyl extend 1400', 'cyl extend 1400'] and n == 0 and pos == 4800
     s.per_load = 5
     assert s.check() != ''
+
+
+def test_after_manual_height_fire_then_raise_one_step():
+    """十字キーで 1 枚目の高さを合わせて（位置は分からない）投げたら，1 枚分だけ上げる（0 点に戻らない）"""
+    s = stack()  # pos_ms=None
+    lines, pos, n, ready = s.plan(('eject', 'arm'))
+    assert lines == EJECT + ['cyl extend 1400', 'wait_cyl 2.4'] and pos is None and n == 1 and ready
+    s.pos_ms, s.count, s.ready = pos, n, ready
+    assert s.armed
+    lines, pos, n, ready = s.plan(('eject', 'arm'))  # 最後の 1 枚
+    assert lines == EJECT and n == 0 and not ready
+
+
+def test_arm_with_unknown_position_but_not_after_fire_homes():
+    s = stack(count=1)
+    lines, pos, n, ready = s.plan(('arm',))
+    assert lines[:4] == HOME and ext(lines) == ['cyl extend 4800'] and pos == 4800 and ready

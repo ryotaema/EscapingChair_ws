@@ -55,6 +55,7 @@ class Judge:
         self.p, self.frames, self.hist_s = p, frames, HISTORY_S
         self.hips = {}      # track_id → deque[(t, hip)]
         self.front_t = {}   # track_id → 最後に正面を向いて見えた時刻
+        self.back_t = {}    # track_id → 最後に後ろを向いて見えた時刻
         self.run = 0        # SIT_SIGN の連続フレーム数（behavior のデバウンスと同じ数え方）
         self.best = 0
 
@@ -90,12 +91,16 @@ class Judge:
         hip, dist, vel = x.hip_height_m, x.distance_m, x.hip_velocity_mps
         thr = p.keypoint_score_thr
         sc = [float(v) for v in x.scores]  # numpy の配列で来る（numpy の数は JSON にできない）
-        from chair_perception.core.classify import FACING_BACK, FACING_FRONT, FACING_NAMES, facing
+        from chair_perception.core.classify import FACING_BACK, FACING_FRONT, FACING_NAMES, FACING_SIDE, facing
         kp = list(x.keypoints)
         f = facing([(kp[2 * i], kp[2 * i + 1]) for i in range(17)], sc, p)
         if f == FACING_FRONT:
             self.front_t[x.track_id] = t
+        elif f == FACING_BACK:
+            self.back_t[x.track_id] = t
         since_front = t - self.front_t.get(x.track_id, -math.inf)
+        # classify.judge と同じ：後ろ向き（後ろを向いてすぐなら横でも）で，近いか下がってくる
+        back = f == FACING_BACK or (f == FACING_SIDE and t - self.back_t.get(x.track_id, -math.inf) <= p.sit_sign_back_hold_s)
         fin = math.isfinite
         d['target'] = {
             'id': x.track_id, 'dist': dist if fin(dist) else None, 'src': x.distance_source,
@@ -108,7 +113,9 @@ class Judge:
             'drop': fin(hip) and ref - hip > p.sit_sign_min_drop_m,
             'drop_m': ref - hip if fin(hip) else None,
             'facing': FACING_NAMES[f],
-            'turned': f == FACING_BACK and since_front <= p.sit_sign_back_after_front_s,
+            'turned': (f == FACING_BACK and since_front <= p.sit_sign_back_after_front_s) or (back and (
+                (p.sit_sign_back_approach_mps > 0 and fin(x.approach_mps) and x.approach_mps < -p.sit_sign_back_approach_mps)
+                or (fin(dist) and dist <= p.sit_sign_back_near_m))),
             'since_front': since_front if fin(since_front) else None,
         }
         self.run = self.run + 1 if x.intent == 2 else 0
@@ -148,7 +155,7 @@ def main():
     node = rclpy.create_node('chair_gui_cam')
     p, frames, ros = _params()
     judge = Judge(p, frames)
-    emit(k='cfg', on_back=p.sit_sign_on_back, back_s=p.sit_sign_back_after_front_s, near=p.sit_sign_max_distance_m, speed=p.sit_sign_hip_speed_mps, drop=p.sit_sign_min_drop_m,
+    emit(k='cfg', on_back=p.sit_sign_on_back, back_s=p.sit_sign_back_after_front_s, back_mps=p.sit_sign_back_approach_mps, back_near=p.sit_sign_back_near_m, near=p.sit_sign_max_distance_m, speed=p.sit_sign_hip_speed_mps, drop=p.sit_sign_min_drop_m,
          need=frames, camera_z=ros.get('camera_z'), camera_pitch_deg=ros.get('camera_pitch_deg'),
          camera_x=ros.get('camera_x'))
     st = {'ping': time.monotonic(), 'launch': None, 'img_t': 0.0}

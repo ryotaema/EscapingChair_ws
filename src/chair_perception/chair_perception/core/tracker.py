@@ -28,11 +28,14 @@ class Track:
     range: Optional[RangeFilter] = None             # 距離と接近速度のカルマンフィルタ
     facing: int = 0                                 # classify.FACING_*（最後のフレーム）
     last_front_t: float = -math.inf                 # 最後に正面を向いて見えた時刻
+    last_back_t: float = -math.inf                  # 最後に後ろを向いて見えた時刻
 
-    def note_facing(self, t: float, f: int, front: int) -> None:
+    def note_facing(self, t: float, f: int, front: int, back: int = -1) -> None:
         self.facing = f
         if f == front:
             self.last_front_t = t
+        elif f == back:
+            self.last_back_t = t
 
     def add(self, t: float, m: BodyMeasurement) -> None:
         if self.range is not None:

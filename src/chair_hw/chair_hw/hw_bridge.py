@@ -5,7 +5,8 @@
   ejector/eject（Trigger） 射出を始める．始められたら，終わるのを待たずに成功を返す．
                           押し上げ済みなら eject_steps だけ（すぐ投げる），そうでなければ押し上げてから投げる．
                           arm_after_eject なら，投げてリンクを戻したあと，座布団が残っていれば次の 1 枚を押し上げる
-  ejector/fire（Trigger）  投げるだけ（eject_steps）．シリンダは動かさない（コントローラで手で押し上げたとき用）
+  ejector/fire（Trigger）  今の高さのまま投げる（コントローラの B．十字キーで手で高さを合わせたとき用）．
+                          arm_after_eject なら，続けて次の 1 枚分だけ押し上げる
   ejector/arm（Trigger）   残りの枚数に合わせて，一番上の座布団を投げる高さまで押し上げる（cushion.py）．
                           位置が分からないときは先に 0 点まで縮める．座布団を入れたあとに呼べば，次の射出がすぐ投げるだけになる
   ejector/reload（Trigger）座布団を入れられるようにする手順（reload_steps）．リンクを戻してシリンダを 0 点まで縮める．
@@ -61,7 +62,7 @@ class HwBridge(Node):
         bad = self.stack.check()
         if bad:
             self.get_logger().error(f'座布団の設定がおかしい: {bad}')
-        self.seq_after = (None, self.stack.count)  # 手順がうまく終わったときの (シリンダの位置, 残りの枚数)
+        self.seq_after = (None, self.stack.count, False)  # 手順がうまく終わったときの (シリンダの位置, 残りの枚数, 押し上げ済み)
 
         self.link = None
         self.next_connect = 0.0
@@ -83,7 +84,7 @@ class HwBridge(Node):
         self.create_subscription(Twist, 'cmd_vel', self._on_cmd, 10)
         self.create_subscription(Int8, 'manual/cyl', lambda m: setattr(self, 'jog', (m.data, time.monotonic())), 10)
         self.create_service(Trigger, 'ejector/eject', lambda q, r: self._start_seq(self._eject_parts(), r))
-        self.create_service(Trigger, 'ejector/fire', lambda q, r: self._start_seq(('eject',), r))
+        self.create_service(Trigger, 'ejector/fire', lambda q, r: self._start_seq(self._fire_parts(), r))
         self.create_service(Trigger, 'ejector/arm', lambda q, r: self._start_seq(('arm',), r))
         self.create_service(Trigger, 'ejector/reload', lambda q, r: self._start_seq(('reload',), r))
         self.create_service(Trigger, 'hw/alarm_reset', self._on_alarm_reset)
@@ -119,7 +120,7 @@ class HwBridge(Node):
         self.get_logger().info(f'Pico とつながった: {port} {info or "（INFO の応答なし）"}')
         self.connected_once = True
         self.last_flags = None
-        self.stack.pos_ms = None  # つながる前のシリンダの位置は分からない
+        self.stack.pos_ms, self.stack.ready = None, False  # つながる前のシリンダの位置は分からない
         if self.servo_hold_us > 0:
             self.link.servo(self.servo_hold_us)  # 起動直後に装填の位置を出す（急に動かないように）
         if self.home_on_start and self.steps['reload'] is not None:
@@ -141,17 +142,21 @@ class HwBridge(Node):
     def _status(self):
         return self.link.fresh_status() if self.link else None
 
+    def _fire_parts(self):
+        """コントローラの B：今の高さのまま投げ，残っていれば次の 1 枚を押し上げる"""
+        return ('eject', 'arm') if self.arm_after_eject else ('eject',)
+
     def _eject_parts(self):
         parts = ('eject',) if self.stack.armed else ('arm', 'eject')
         return parts + ('arm',) if self.arm_after_eject else parts
 
     def _begin(self, parts):
-        lines, pos, n = self.stack.plan(parts)
+        lines, pos, n, ready = self.stack.plan(parts)
         self.seq_name = '+'.join(parts)
         self.seq = eject_seq.Sequence(eject_seq.parse(lines, self.names), self.link)
-        self.seq_after = (pos, n)
+        self.seq_after = (pos, n, ready)
         # 枚数は始めた時点で減らす（behavior も射出を始めた時点で数える）．位置は終わるまで当てにしない
-        self.stack.count, self.stack.pos_ms = n, None
+        self.stack.count, self.stack.pos_ms, self.stack.ready = n, None, False
         self.get_logger().info(f'[{self.seq_name}] {" / ".join(lines) or "（することなし）"}')
 
     def _end(self, failed=''):
@@ -161,7 +166,7 @@ class HwBridge(Node):
         if failed:
             self.get_logger().error(f'[{self.seq_name}] 失敗: {failed}（済み: {" / ".join(self.seq.log) or "-"}）')
         else:
-            self.stack.pos_ms, self.stack.count = self.seq_after
+            self.stack.pos_ms, self.stack.count, self.stack.ready = self.seq_after
             self.get_logger().info(f'[{self.seq_name}] 終わった: {" / ".join(self.seq.log)}'
                                    f'（座布団 残り {self.stack.count} 枚，押し上げ {"済み" if self.stack.armed else "まだ"}）')
         self.seq = None
@@ -239,7 +244,7 @@ class HwBridge(Node):
             if d != self.jog_dir or now - self.jog_sent >= 0.1:
                 self.link.cyl('extend' if d > 0 else 'retract', 250, self.cyl_jog_duty)
                 self.jog_sent = now
-                self.stack.pos_ms = None
+                self.stack.pos_ms, self.stack.ready = None, False
         elif self.jog_dir and self.seq is None:
             self.link.cyl('stop', 0, 100)
         self.jog_dir = d

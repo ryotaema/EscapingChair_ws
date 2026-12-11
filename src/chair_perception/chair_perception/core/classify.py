@@ -81,8 +81,12 @@ def judge(track: Track, p: PerceptionParams) -> Judgement:
     near = math.isfinite(dist) and dist <= p.sit_sign_max_distance_m
     backing_in = (p.sit_sign_back_approach_mps > 0 and math.isfinite(j.approach_mps)
                   and j.approach_mps < -p.sit_sign_back_approach_mps)  # 後ろ向きのまま近づいてくる
-    turned = (p.sit_sign_on_back and track.facing == FACING_BACK
-              and (track.last_seen - track.last_front_t <= p.sit_sign_back_after_front_s or backing_in))
+    back_now = track.facing == FACING_BACK
+    back_recent = track.facing == FACING_SIDE and track.last_seen - track.last_back_t <= p.sit_sign_back_hold_s
+    turned = p.sit_sign_on_back and (
+        (back_now and track.last_seen - track.last_front_t <= p.sit_sign_back_after_front_s)
+        or ((back_now or back_recent) and backing_in)
+        or ((back_now or back_recent) and math.isfinite(dist) and dist <= p.sit_sign_back_near_m))
     if near and ((descending and dropped) or turned):
         j.intent = INTENT_SIT_SIGN
     elif math.isfinite(j.approach_mps) and j.approach_mps < -p.approach_speed_mps:

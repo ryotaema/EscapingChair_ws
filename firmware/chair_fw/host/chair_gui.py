@@ -41,6 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chair_mcu as cm  # noqa: E402
 import eject_seq  # noqa: E402
 import pad as padlib  # noqa: E402
+from cushion import CushionStack  # noqa: E402
 from mcu_link import Link, find_ports  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -54,8 +55,10 @@ POSTURES = ['不明', '立つ', 'しゃがむ', '座る', '床に座る']   # Pe
 INTENTS = ['-', '近づく', 'SIT_SIGN']                        # PersonState.INTENT_*
 FACINGS = {'?': '不明', 'FRONT': '正面', 'BACK': '後ろ', 'SIDE': '横'}  # chair_perception の classify.FACING_NAMES
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
+HW_CUSHION = ['cushions_per_load', 'cushion_top_ms', 'cushion_step_ms']
+CUSHION_MAX = 3
 HW_KEYS = ['servo_hold_us', 'servo_fire_us', 'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m',
-           'pulley_ratio', 'gear_ratio', 'max_mv']
+           'pulley_ratio', 'gear_ratio', 'max_mv'] + HW_CUSHION
 HW_FLOAT = {'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m', 'pulley_ratio', 'gear_ratio'}
 CONFIG_PATH = os.path.expanduser('~/.config/chair_gui.json')
 TICK_MS = 50
@@ -572,6 +575,8 @@ class App:
         self.log_seen = 0
         self.seq = None            # 実行中の射出・装填の手順
         self.seq_name = ''
+        self.stack = CushionStack()  # 座布団の残りの枚数・シリンダの位置（cushion.py．hw_bridge と同じ組み立て方）
+        self.stack_after = None      # 座布団の手順がうまく終わったときの (位置, 枚数, 押し上げ済み)
         self.auto = None           # 自動運転中の AutoRun
         self.cam = None            # カメラの確認中の AutoRun（cam_check.py）
         self.cam_cfg = None
@@ -719,7 +724,7 @@ class App:
         self.pad_label = ttk.Label(pf, text='', font=self.big)
         self.pad_label.pack(side='left')
         ttk.Label(pf, text='  LB＋左スティック上下 前後，右スティック左右 旋回（ふつうは「速さ」，LT を引くと「指令の上限」まで）．'
-                  '十字キー上下 シリンダ，B 射出（② 投げてリンクを戻す）',
+                  '十字キー上下 シリンダ，B 射出（今の高さのまま投げ，次の 1 枚分だけ押し上げる）',
                   foreground='#555', wraplength=560, justify='left').pack(side='left')
 
         jog = ttk.LabelFrame(f, text='押している間だけ動く（矢印キーでも可）', padding=8)
@@ -813,12 +818,29 @@ class App:
         grid.pack(fill='x', pady=6)
         labels = {'servo_hold_us': 'サーボ 装填の位置 [µs]', 'servo_fire_us': 'サーボ 射出の位置 [µs]',
                   'mv_per_motor_rpm': '傾き [mV/rpm]', 'mv_offset': '切片 [mV]', 'wheel_radius_m': '車輪の半径 [m]',
-                  'tread_m': 'トレッド [m]', 'pulley_ratio': 'プーリ比', 'gear_ratio': 'ギヤ比', 'max_mv': '指令の上限 [mV]'}
+                  'tread_m': 'トレッド [m]', 'pulley_ratio': 'プーリ比', 'gear_ratio': 'ギヤ比', 'max_mv': '指令の上限 [mV]',
+                  'cushions_per_load': f'装填枚数（1〜{CUSHION_MAX}）', 'cushion_top_ms': '残り 1 枚の高さ [ms]',
+                  'cushion_step_ms': '座布団 1 枚分 [ms]'}
         for i, key in enumerate(HW_KEYS):
             ttk.Label(grid, text=labels[key]).grid(row=i // 3, column=(i % 3) * 2, sticky='w', padx=(0, 4))
             ttk.Entry(grid, textvariable=self._hw_var(key), width=9).grid(row=i // 3, column=(i % 3) * 2 + 1, padx=(0, 16), pady=1)
         ttk.Label(f, text='前進の符号は「走行」タブの値を保存する．傾き・切片は自動テストの「指令と回転数（校正）」で入る．',
                   foreground='#555').pack(anchor='w')
+        cu = ttk.LabelFrame(f, text='座布団（重ねて入れ，投げるたびに 1 枚分ずつ押し上げる）', padding=6)
+        cu.pack(fill='x', pady=(6, 0))
+        self.cushion_label = tk.Label(cu, text='', font=self.big, anchor='w')
+        self.cushion_label.pack(fill='x')
+        cb = ttk.Frame(cu)
+        cb.pack(fill='x', pady=(4, 0))
+        for text, parts in (('入れ直す（0 点まで縮め，残りを装填枚数にする）', 'reload'), ('押し上げる（残りの枚数の高さ）', 'arm'),
+                            ('射出（投げて次の 1 枚を押し上げる）', 'eject')):
+            ttk.Button(cb, text=text, takefocus=0, command=lambda p=parts: self.run_cushion(p)).pack(side='left', padx=(0, 6))
+        ttk.Label(cu, text='残り n 枚のとき，0 点から「残り 1 枚の高さ − 1 枚分 ×（n − 1）」まで伸ばす．位置が分からないとき'
+                  '（起動直後・手でシリンダを動かしたあと）は先に 0 点まで縮める．\n'
+                  'ただし投げた直後は 1 枚分だけ伸ばす（十字キーで 1 枚目の高さを合わせて B で投げたときも，2 枚目の高さになる）．'
+                  '装填枚数は入れる枚数と同じにする．自動運転にも保存した値が効く．',
+                  foreground='#555', wraplength=760, justify='left').pack(anchor='w', pady=(4, 0))
+
         steps = ttk.Frame(f)
         steps.pack(fill='both', expand=True, pady=(6, 0))
         self.step_text = {}
@@ -837,7 +859,7 @@ class App:
         ttk.Label(f, text='servo 1800 / servo fire / servo hold / servo off / cyl extend 600 [速さ%] / cyl retract 0 / '
                   'cyl stop / wait 0.3 / wait_cyl 2.0（シリンダが止まるまで．その秒数で止まらなければ失敗）',
                   foreground='#555').pack(anchor='w', pady=(4, 0))
-        ttk.Label(f, text='① は全ストローク（約 1 秒）より長く伸ばして wait_cyl で待つ．押し上げきれずに止まらなければ ② に進まない．',
+        ttk.Label(f, text='① は GUI のこのボタン用（0 点から 1 枚分）．座布団の手順・自動運転は上の枚数の設定から組み立てる．',
                   foreground='#555').pack(anchor='w')
         self.seq_label = ttk.Label(f, text='')
         self.seq_label.pack(anchor='w')
@@ -871,6 +893,10 @@ class App:
                 out[key] = float(text) if key in HW_FLOAT else int(float(text))
             except ValueError:
                 raise ValueError(f'{key} が数字ではない: {text!r}') from None
+        if not 1 <= out['cushions_per_load'] <= CUSHION_MAX:
+            raise ValueError(f'装填枚数は 1〜{CUSHION_MAX} 枚にする（今は {out["cushions_per_load"]}）')
+        if out['cushion_top_ms'] - out['cushion_step_ms'] * (out['cushions_per_load'] - 1) < 0:
+            raise ValueError(f'{out["cushions_per_load"]} 枚は入らない（残り 1 枚の高さ − 1 枚分 × (枚数 − 1) が負）')
         out['sign_l'], out['sign_r'] = int(self.cfg['sign_l']), int(self.cfg['sign_r'])
         names = {k: out[k] for k in ('servo_hold_us', 'servo_fire_us')}
         for key, tx in self.step_text.items():
@@ -912,7 +938,56 @@ class App:
             return
         self.seq = eject_seq.Sequence(steps, self)
         self.seq_name = '+'.join(keys)
+        self._cushion_unknown()  # 手で書いた手順のあとはシリンダの位置が分からない
         self.logline(f'{self.seq_name} を実行: {" / ".join(lines)}')
+
+    def _cushion_unknown(self):
+        self.stack.pos_ms, self.stack.ready = None, False
+        self.stack_after = None
+
+    def run_cushion(self, what):
+        """座布団の手順（reload / arm / eject / fire）を，残りの枚数とシリンダの位置から組み立てて実行する"""
+        if not (self.link and self.link.alive):
+            messagebox.showwarning('未接続', '先に Pico に接続してください')
+            return
+        if self.test_gen or self.seq:
+            return
+        try:
+            values = self._hw_values()
+        except ValueError as e:
+            messagebox.showerror('値が読めない', str(e))
+            return
+        st = self.stack
+        st.per_load, st.top_ms, st.step_ms = (values[k] for k in HW_CUSHION)
+        st.home_lines, st.eject_lines = values['reload_steps'], values['eject_steps']
+        st.count = min(st.count, st.per_load)
+        after = bool(read_hw_yaml().get('arm_after_eject', True))
+        if what == 'eject':      # 自動運転の射出と同じ（押し上げていなければ押し上げてから投げる）
+            parts = ('eject',) if st.armed else ('arm', 'eject')
+            parts += ('arm',) if after else ()
+        elif what == 'fire':     # コントローラの B：今の高さのまま投げる
+            parts = ('eject', 'arm') if after else ('eject',)
+        else:
+            parts = (what,)
+        lines, pos, n, ready = st.plan(parts)
+        try:
+            steps = eject_seq.parse(lines, {k: values[k] for k in ('servo_hold_us', 'servo_fire_us')})
+        except ValueError as e:
+            messagebox.showerror('手順が読めない', str(e))
+            return
+        self.seq = eject_seq.Sequence(steps, self)
+        self.seq_name = '座布団 ' + '+'.join(parts)
+        st.count, st.pos_ms, st.ready = n, None, False
+        self.stack_after = (pos, n, ready)
+        self.logline(f'{self.seq_name}: {" / ".join(lines) or "（することなし）"}')
+
+    def _draw_cushion(self):
+        st = self.stack
+        pos = '分からない（押し上げると先に 0 点まで縮める）' if st.pos_ms is None else f'{st.pos_ms} ms'
+        text = (f'残り {st.count} 枚 / 装填 {st.per_load} 枚　押し上げ: {"済み" if st.armed else "まだ"}　'
+                f'シリンダの位置: {pos}')
+        if self.cushion_label.cget('text') != text:
+            self.cushion_label.configure(text=text)
 
     # eject_seq.Sequence から呼ばれる
     def servo(self, us):
@@ -932,7 +1007,7 @@ class App:
         row2.pack(fill='x', pady=8)
         for text, act in (('伸ばす', 'extend'), ('縮める', 'retract')):
             ttk.Button(row2, text=text, width=10, takefocus=0,
-                       command=lambda act=act: self.send_cyl(act, self.cfg['cyl_ms'], self.cfg['cyl_duty'])).pack(side='left', padx=2)
+                       command=lambda act=act: (self._cushion_unknown(), self.send_cyl(act, self.cfg['cyl_ms'], self.cfg['cyl_duty']))).pack(side='left', padx=2)
         ttk.Button(row2, text='端まで縮める（0 点）', takefocus=0, command=self.cyl_home).pack(side='left', padx=8)
         ttk.Button(row2, text='止める', width=8, takefocus=0, command=lambda: self.send_cyl('stop')).pack(side='left')
         self.cyl_label = tk.Label(f, text='', font=self.big)
@@ -1118,6 +1193,7 @@ class App:
         """走行 0（瞬時停止），シリンダ停止，サーボのパルスを止める，テストを中止"""
         self.abort_tests()
         self.seq = None
+        self._cushion_unknown()
         self.jog = None
         self.hold_until = 0.0
         self.pad_block = True
@@ -1151,6 +1227,7 @@ class App:
                 self.link.cyl('extend' if d > 0 else 'retract', 250, self.cfg['cyl_duty'])
                 if d != self.pad_cyl:
                     self.logline(f'コントローラ: シリンダ {"伸ばす" if d > 0 else "縮める"}')
+                    self._cushion_unknown()
                 self.pad_cyl_sent = now
                 self.cyl_dir, self.cyl_duty, self.cyl_sent_t, self.cyl_homing = d, self.cfg['cyl_duty'], now, False
         elif self.pad_cyl and not busy:
@@ -1159,7 +1236,7 @@ class App:
         self.pad_cyl = d
         if ps.fire and not busy:
             self.logline('コントローラ: 射出')
-            self.run_seq('eject_steps')
+            self.run_cushion('fire')
 
     def _ramp_step(self, l, r, dt):
         """走行タブの指令を，加速・減速の時間に合わせて少しずつ変える"""
@@ -1242,6 +1319,7 @@ class App:
         self.logline(f'シリンダ {action} {ms} ms {duty}%')
 
     def cyl_home(self):
+        self._cushion_unknown()  # 縮めきったら 0 点（位置 0）になる
         # 時間 0（次の指令まで）だと CYL_MOVING が消えず 0 点にならないので，全ストロークより長い時間で縮める
         self.send_cyl('retract', CYL_HOME_MS, 100)
         self.cyl_homing = True
@@ -1634,7 +1712,7 @@ class App:
         lamps['near'].configure(text=f"近い（{cfg.get('near', '?')} m 以内）", bg=on if x and x['near'] else off)
         lamps['down'].configure(text=f"腰が速く下がる（{cfg.get('speed', '?')} m/s）", bg=on if x and x['down'] else off)
         lamps['drop'].configure(text=f"腰が下がった（{cfg.get('drop', '?')} m）", bg=on if x and x['drop'] else off)
-        lamps['turned'].configure(text=f"後ろを向いた（正面から {cfg.get('back_s', '?')} s 以内）"
+        lamps['turned'].configure(text=f"後ろ向きで {cfg.get('back_near', '?')} m 以内か，{cfg.get('back_mps', '?')} m/s より速く下がる"
                                   + ('' if cfg.get('on_back') else '【今は使わない設定】'),
                                   bg=(on if cfg.get('on_back') else '#a5d6a7') if x and x.get('turned') else off)
         need = cfg.get('need', 0)
@@ -1729,6 +1807,9 @@ class App:
             self.seq_label.configure(text=f'{self.seq_name}: ' + ' / '.join(self.seq.log) + end)
             if done:
                 self.logline(f'{self.seq_name} ' + (f'失敗: {self.seq.failed}' if self.seq.failed else '終わり'))
+                if self.stack_after and not self.seq.failed:
+                    self.stack.pos_ms, self.stack.count, self.stack.ready = self.stack_after
+                self.stack_after = None
                 self.seq = None
 
         # 電動シリンダの推定位置
@@ -1741,9 +1822,11 @@ class App:
             if self.cyl_dir == -1 and self.cyl_homing:
                 self.cyl_pos, self.cyl_zeroed = 0.0, True
                 self.cyl_ms_total = 0.0
+                self.stack.pos_ms, self.stack.ready = 0, False
             self.cyl_dir = 0
             self.cyl_homing = False
         self._draw_cyl()
+        self._draw_cushion()
 
         while self.log_seen < len(link.logs):
             self.logline('Pico: ' + link.logs[self.log_seen])
