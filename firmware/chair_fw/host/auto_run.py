@@ -112,6 +112,9 @@ def main():
     ap.add_argument('--port', required=True)
     ap.add_argument('--mode', default='camera', help='camera か，chair_fake の筋書きの名前')
     ap.add_argument('--view', action='store_true')
+    ap.add_argument('--record', default='', help='記録の名前（空なら記録しない）．--bag-dir に bag を作る')
+    ap.add_argument('--bag-dir', default='bags')
+    ap.add_argument('--cushion-state', default='', help='GUI から引き継ぐ座布団の状態 "残り,シリンダの位置 ms,押し上げ済み 0/1"')
     ap.add_argument('--rotate', default='-90', help='カメラの画像を時計回りに回す角度（ジグで縦長なら -90）')
     a = ap.parse_args()
 
@@ -192,7 +195,9 @@ def main():
             node.create_subscription(String, 'hw/status', on_hw, 10)
             st['launch'] = spawn(['ros2', 'launch', 'chair_bringup', 'robot.launch.py', f'port:={a.port}',
                                   'autostart:=false', f'perception:={"none" if scenario else "camera"}',
-                                  f'view:={"true" if a.view else "false"}', f'rotate:={a.rotate}'])
+                                  f'view:={"true" if a.view else "false"}', f'rotate:={a.rotate}']
+                                 + ([f'cushion_state:={a.cushion_state}'] if a.cushion_state else [])
+                                 + ([f'record:={a.record}', f'bag_dir:={a.bag_dir}'] if a.record and not scenario else []))
         while not quit_reason:
             poll()
     finally:

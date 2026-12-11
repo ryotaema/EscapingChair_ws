@@ -21,7 +21,7 @@ from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch_ros.actions import Node
 
 PERCEPTION_ARGS = ["source", "hfov", "width", "height", "rotate", "calibration", "model", "device", "view",
-                   "record", "camera_controls"]
+                   "record", "bag_dir", "camera_controls"]
 
 
 def _parse_overrides(text):
@@ -52,10 +52,16 @@ def _setup(context):
     # 座布団の枚数は hw_bridge（押し上げる高さ）と behavior（残りがなければ逃げない）の両方に同じ値を渡す
     cushions = int(cfg["cushions"]) if cfg["cushions"] else _hw_value(hw_yaml, "cushions_per_load", 1)
     hw_params.append({"cushions_per_load": cushions})
+    # GUI で押し上げてから起動したとき，その状態を引き継ぐ（"残りの枚数,シリンダの位置 ms,押し上げ済み 0/1"）
+    start = [int(v) for v in cfg["cushion_state"].split(",")] if cfg["cushion_state"] else []
+    if len(start) == 3:
+        hw_params.append({"start_cushions": start[0], "start_cyl_pos_ms": start[1], "start_armed": bool(start[2])})
+    left = start[0] if len(start) == 3 else -1
     actions = [
         Node(package="chair_behavior", executable="behavior_node", name="behavior",
              parameters=[os.path.join(share, "config", "behavior.yaml"),
-                         {"autostart": cfg["autostart"].lower() == "true", "cushions_per_load": cushions},
+                         {"autostart": cfg["autostart"].lower() == "true", "cushions_per_load": cushions,
+                          "cushions_at_start": left},
                          _parse_overrides(cfg["behavior"])],
              output="screen"),
         Node(package="chair_hw", executable="hw_bridge", name="hw_bridge", parameters=hw_params, output="screen"),
@@ -94,6 +100,8 @@ def generate_launch_description():
         DeclareLaunchArgument("port", default_value="", description="Pico のポート（空なら hardware.yaml の値か自動）"),
         DeclareLaunchArgument("hardware", default_value="", description="hw_bridge のパラメータ（空なら同梱の hardware.yaml）"),
         DeclareLaunchArgument("cushions", default_value="", description="座布団を入れるときの枚数（空なら hardware.yaml の cushions_per_load）"),
+        DeclareLaunchArgument("cushion_state", default_value="",
+                              description="GUI から引き継ぐ座布団の状態 \"残り,シリンダの位置 ms,押し上げ済み 0/1\"（空なら分からない）"),
         DeclareLaunchArgument("autostart", default_value="false", description="true なら起動してすぐ AUTO"),
         DeclareLaunchArgument("joy", default_value="false", description="true ならコントローラで手動操作（game_controller_node ＋ joy_teleop）"),
         DeclareLaunchArgument("joy_config", default_value="", description="コントローラの割り当て（空なら同梱の joy.yaml）"),
@@ -102,7 +110,7 @@ def generate_launch_description():
         DeclareLaunchArgument("behavior", default_value="", description="behavior のパラメータの上書き．\"名前:値;名前:値\""),
     ]
     calib = os.path.join(get_package_share_directory("chair_bringup"), "config", "innomaker_u20cam_640x480.yaml")
-    defaults = {"source": "front", "calibration": calib, "hfov": "68.0", "width": "640", "height": "480", "rotate": "-90", "view": "false"}  # 前カメラはジグで縦長に付ける（反時計回りに 90° 回すと頭が上）
+    defaults = {"source": "front", "calibration": calib, "hfov": "68.0", "width": "640", "height": "480", "rotate": "-90", "view": "false", "bag_dir": "bags"}  # 前カメラはジグで縦長に付ける（反時計回りに 90° 回すと頭が上）
     for k in PERCEPTION_ARGS:
         args.append(DeclareLaunchArgument(k, default_value=defaults.get(k, ""), description="perception.launch.py に渡す"))
     return LaunchDescription(args + [OpaqueFunction(function=_setup)])

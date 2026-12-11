@@ -7,8 +7,10 @@
 
 L1 を押している間だけ走る（L2 / LT で最高速）．射出（サーボだけ）・十字キーのシリンダは behavior が MANUAL のときだけ（L1 は要らない）．
 コントローラの入力が joy_timeout_s 来なくなったら（線が抜けた，電池切れ）止める．
+AUTO（LB＋START）のとき，座布団が残っていて押し上げていなければ，先に押し上げてから AUTO にする（逃げる瞬間に投げるため）．
 """
 import dataclasses
+import json
 import time
 
 import rclpy
@@ -17,7 +19,7 @@ from geometry_msgs.msg import Twist
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from sensor_msgs.msg import Joy
-from std_msgs.msg import Int8
+from std_msgs.msg import Int8, String
 from std_srvs.srv import Trigger
 
 from .joy_map import ACTIONS, JoyConfig, JoyMapper, JoyOutput
@@ -36,10 +38,14 @@ class JoyTeleop(Node):
         self.lost_warned = True
         self.drive_until = 0.0
         self.cyl_sent = False
+        self.hw = {}              # hw/status（JSON）
+        self.pending_auto = None  # 押し上げを頼んだ時刻（押し上げ終わったら AUTO にする）
         self.cmd_pub = self.create_publisher(Twist, 'manual/cmd_vel', 10)
         self.cyl_pub = self.create_publisher(Int8, 'manual/cyl', 10)
         self.create_subscription(Joy, 'joy', self._on_joy, 10)
-        self.create_subscription(RobotState, 'behavior/state', lambda m: setattr(self, 'state', m.state), 10)
+        self.cushions = 0  # behavior の残りの枚数
+        self.create_subscription(RobotState, 'behavior/state', self._on_state, 10)
+        self.create_subscription(String, 'hw/status', self._on_hw, 10)
         srvs = [srv for srv, _, _ in ACTIONS.values()] + ['behavior/ejected']
         self.clients_ = {srv: self.create_client(Trigger, srv) for srv in srvs}
         self.create_timer(0.05, self._tick)
@@ -54,9 +60,40 @@ class JoyTeleop(Node):
             self.lost_warned = False
         self.out = self.mapper.update(list(msg.axes), list(msg.buttons), self.state)
         for srv in self.out.services:
+            if srv == 'behavior/auto' and self._need_arm():
+                self.get_logger().warn('押し上げていないので，押し上げてから AUTO にする')
+                self.pending_auto = time.monotonic()
+                self._call('ejector/arm')
+                continue
+            if srv != 'behavior/auto' and self.pending_auto is not None:
+                self.get_logger().info('ほかのボタンを押したので，押し上げたあとの AUTO はやめる')
+                self.pending_auto = None
             self._call(srv)
         for name, why in self.out.refused:
             self.get_logger().warn(f'{name}: {why}')
+
+    def _on_state(self, msg):
+        self.state, self.cushions = msg.state, msg.cushions
+
+    def _on_hw(self, msg):
+        try:
+            self.hw = json.loads(msg.data)
+        except ValueError:
+            self.hw = {}
+
+    def _need_arm(self):
+        h = self.hw
+        # 残りは behavior の枚数で見る（最後の 1 枚を投げて下げたあと，hw_bridge は入れ直した前提の枚数になっている）
+        return bool(h) and self.cushions > 0 and not h.get('armed') and not h.get('sequence')
+
+    def _check_pending(self, now):
+        if self.pending_auto is None or now - self.pending_auto < 1.0 or self.hw.get('sequence'):
+            return  # 押し上げが始まって終わるのを待つ
+        if self.hw.get('armed'):
+            self._call('behavior/auto')
+        else:
+            self.get_logger().error('押し上げられなかったので AUTO にしない')
+        self.pending_auto = None
 
     def _call(self, srv):
         cli = self.clients_[srv]
@@ -87,6 +124,7 @@ class JoyTeleop(Node):
             self.mapper.prev = []
         # L1 を押している間と，離してから 0.3 秒（0 を出して止める）だけ出す．ほかの手動の指令とぶつからないように
         now = time.monotonic()
+        self._check_pending(now)
         if self.out.deadman:
             self.drive_until = now + 0.3
         if now < self.drive_until:

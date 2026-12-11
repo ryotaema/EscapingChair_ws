@@ -46,7 +46,8 @@ class ChairContext:
 
     def __post_init__(self):
         if self.cushions < 0:
-            self.cushions = self.params.cushions_per_load
+            start = self.params.cushions_at_start
+            self.cushions = start if start >= 0 else self.params.cushions_per_load
 
     @property
     def ejected(self) -> bool:

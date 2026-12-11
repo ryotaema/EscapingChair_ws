@@ -45,6 +45,7 @@ class BehaviorParams:
     eject_confirm_s: float = 0.0
     eject_timeout_s: float = 1.0
     require_cushion_for_escape: bool = True  # 座布団が残っていなければ逃げない（座布団なしで床に落とさない）
+    cushions_at_start: int = -1  # 起動したときの残りの枚数（-1 なら cushions_per_load．GUI から引き継ぐとき robot.launch.py が渡す）
     cushions_per_load: int = 1  # 座布団を入れたとき（behavior/reload）の枚数．射出するたびに 1 枚減る．hardware.yaml と同じ値（robot.launch.py が渡す）
 
     # --- 元の位置に戻る（RETURN） ---

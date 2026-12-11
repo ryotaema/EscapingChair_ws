@@ -70,3 +70,11 @@ def test_arm_with_unknown_position_but_not_after_fire_homes():
     s = stack(count=1)
     lines, pos, n, ready = s.plan(('arm',))
     assert lines[:4] == HOME and ext(lines) == ['cyl extend 4800'] and pos == 4800 and ready
+
+
+def test_handover_armed_then_eject_fires_first():
+    """GUI で押し上げた状態を引き継げば，射出はすぐ投げる（0 点に縮めない）"""
+    st = CushionStack(per_load=2, top_ms=4800, step_ms=1400, home_lines=['HOME'], eject_lines=['FIRE'])
+    st.pos_ms, st.ready = 3400, True
+    lines, pos, n, ready = st.plan(('eject', 'arm'))
+    assert lines[0] == 'FIRE' and 'HOME' not in lines and pos == 4800 and n == 1 and ready

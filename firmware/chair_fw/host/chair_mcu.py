@@ -141,7 +141,19 @@ class Mcu:
         os.close(self.fd)
 
     def send(self, msg_type: int, payload: bytes = b''):
-        os.write(self.fd, build_frame(msg_type, self.seq, payload))
+        data = build_frame(msg_type, self.seq, payload)
+        # USB の送り口が一瞬いっぱいのとき（EAGAIN）は，書けるようになるまで少し待つ．
+        # 待たずに例外にすると通信が切れた扱いになる（12/11 の通しで，つなぎ直してシリンダの位置が分からなくなった）
+        end = time.monotonic() + 0.1
+        while data:
+            try:
+                n = os.write(self.fd, data)
+                data = data[n:]
+            except BlockingIOError:
+                left = end - time.monotonic()
+                if left <= 0:
+                    raise
+                select.select([], [self.fd], [], left)
         self.seq = (self.seq + 1) & 0xFF
 
     def drive(self, l_mv: int, r_mv: int, brake: bool = False):

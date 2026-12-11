@@ -7,6 +7,8 @@
                           arm_after_eject なら，投げてリンクを戻したあと，座布団が残っていれば次の 1 枚を押し上げる
   ejector/fire（Trigger）  今の高さのまま投げる（コントローラの B．十字キーで手で高さを合わせたとき用）．
                           arm_after_eject なら，続けて次の 1 枚分だけ押し上げる
+                          lower_when_empty なら，最後の 1 枚を投げたあと（eject・fire とも）押し上げずに reload_steps で 0 点まで下げる
+                          （戻ってきたらすぐ座布団を入れられるように．入れたら「座布団を入れた」→ 押し上げ）
   ejector/arm（Trigger）   残りの枚数に合わせて，一番上の座布団を投げる高さまで押し上げる（cushion.py）．
                           位置が分からないときは先に 0 点まで縮める．座布団を入れたあとに呼べば，次の射出がすぐ投げるだけになる
   ejector/reload（Trigger）座布団を入れられるようにする手順（reload_steps）．リンクを戻してシリンダを 0 点まで縮める．
@@ -51,6 +53,11 @@ class HwBridge(Node):
         self.servo_fire_us = d('servo_fire_us', 0).value
         self.arm_after_eject = d('arm_after_eject', True).value
         self.home_on_start = d('home_on_start', False).value
+        self.lower_when_empty = d('lower_when_empty', True).value
+        # GUI で押し上げてから自動運転を起動したときの状態（robot.launch.py の cushion_state）．-1 = 分からない
+        self.start_cushions = d('start_cushions', -1).value
+        self.start_cyl_pos_ms = d('start_cyl_pos_ms', -1).value
+        self.start_armed = d('start_armed', False).value
         names = {'servo_hold_us': self.servo_hold_us, 'servo_fire_us': self.servo_fire_us}
         self.names = names
         lines = {k: list(d(f'{k}_steps', v).value) for k, v in (('eject', DEFAULT_EJECT), ('reload', DEFAULT_RELOAD))}
@@ -118,9 +125,22 @@ class HwBridge(Node):
         self.link.start()
         info = self.link.get_info(0.5)
         self.get_logger().info(f'Pico とつながった: {port} {info or "（INFO の応答なし）"}')
+        first = not self.connected_once
         self.connected_once = True
         self.last_flags = None
         self.stack.pos_ms, self.stack.ready = None, False  # つながる前のシリンダの位置は分からない
+        kept, self.kept_stack = getattr(self, 'kept_stack', None), None
+        if not first and kept:
+            self.stack.pos_ms, self.stack.ready = kept
+            self.get_logger().warn(f'つなぎ直した．切れたときシリンダは止まっていたので位置はそのまま（{self.stack.pos_ms} ms，'
+                                   f'押し上げ {"済み" if self.stack.armed else "まだ"}）')
+        if first and self.start_cyl_pos_ms >= 0:
+            # GUI から引き継ぐ（GUI が切ってから ROS がつなぐまで，シリンダは動いていない）
+            if self.start_cushions >= 0:
+                self.stack.count = self.start_cushions
+            self.stack.pos_ms, self.stack.ready = self.start_cyl_pos_ms, self.start_armed
+            self.get_logger().info(f'GUI から引き継いだ: 座布団 残り {self.stack.count} 枚，シリンダ {self.stack.pos_ms} ms，'
+                                   f'押し上げ {"済み" if self.stack.armed else "まだ"}')
         if self.servo_hold_us > 0:
             self.link.servo(self.servo_hold_us)  # 起動直後に装填の位置を出す（急に動かないように）
         if self.home_on_start and self.steps['reload'] is not None:
@@ -129,6 +149,9 @@ class HwBridge(Node):
     def _alive(self):
         if self.link is not None and not self.link.alive:
             self.get_logger().error(f'Pico との通信が切れた: {self.link.error}')
+            # 手順も手での操作もしていなければ，シリンダは止まっていたので位置はそのまま（つなぎ直したら戻す）
+            idle = self.seq is None and not self.jog_dir
+            self.kept_stack = (self.stack.pos_ms, self.stack.ready) if idle and self.stack.pos_ms is not None else None
             self.link.close()
             self.link = None
             self._end('通信が切れた')
@@ -142,13 +165,19 @@ class HwBridge(Node):
     def _status(self):
         return self.link.fresh_status() if self.link else None
 
+    def _after_eject(self):
+        """投げたあと：最後の 1 枚なら 0 点まで下げる（座布団を入れられるように），残っていれば次の 1 枚を押し上げる"""
+        if self.lower_when_empty and self.stack.count <= 1 and self.steps['reload'] is not None:
+            return ('reload',)
+        return ('arm',) if self.arm_after_eject else ()
+
     def _fire_parts(self):
         """コントローラの B：今の高さのまま投げ，残っていれば次の 1 枚を押し上げる"""
-        return ('eject', 'arm') if self.arm_after_eject else ('eject',)
+        return ('eject',) + self._after_eject()
 
     def _eject_parts(self):
         parts = ('eject',) if self.stack.armed else ('arm', 'eject')
-        return parts + ('arm',) if self.arm_after_eject else parts
+        return parts + self._after_eject()
 
     def _begin(self, parts):
         lines, pos, n, ready = self.stack.plan(parts)
@@ -167,8 +196,11 @@ class HwBridge(Node):
             self.get_logger().error(f'[{self.seq_name}] 失敗: {failed}（済み: {" / ".join(self.seq.log) or "-"}）')
         else:
             self.stack.pos_ms, self.stack.count, self.stack.ready = self.seq_after
-            self.get_logger().info(f'[{self.seq_name}] 終わった: {" / ".join(self.seq.log)}'
-                                   f'（座布団 残り {self.stack.count} 枚，押し上げ {"済み" if self.stack.armed else "まだ"}）')
+            if self.seq_name.endswith('reload'):
+                note = '0 点まで下げた．座布団を入れて「座布団を入れた」，そのあと押し上げる'
+            else:
+                note = f'座布団 残り {self.stack.count} 枚，押し上げ {"済み" if self.stack.armed else "まだ"}'
+            self.get_logger().info(f'[{self.seq_name}] 終わった: {" / ".join(self.seq.log)}（{note}）')
         self.seq = None
 
     def _start_seq(self, parts, res):

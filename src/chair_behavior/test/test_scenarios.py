@@ -35,10 +35,11 @@ class FakeActuators:
     def __init__(self):
         self.ejects = 0
         self.taunts = []
+        self.eject_ok = True
 
     def eject(self):
         self.ejects += 1
-        return FakeEject()
+        return FakeEject(self.eject_ok)
 
     def taunt(self, kind, state):
         self.taunts.append(kind)
@@ -381,3 +382,23 @@ def test_manual_eject_takes_one_of_two():
     h = Harness(cushions_per_load=2)
     h.command("ejected")
     assert h.bh.ctx.cushions == 1 and not h.bh.ctx.ejected
+
+
+def test_cushions_at_start_from_gui():
+    """GUI で 1 枚投げてから自動運転を起動したとき（残り 1 枚を引き継ぐ）．入れ直せば装填枚数に戻る"""
+    h = Harness(cushions_per_load=2, cushions_at_start=1)
+    assert h.bh.ctx.cushions == 1
+    h.command("reload")
+    assert h.bh.ctx.cushions == 2
+
+
+def test_eject_refused_keeps_cushion_count():
+    """射出機構が前の手順の途中で断ったとき，残りの枚数を減らさない（12/11 の通しで 0 枚になり逃げなくなった）"""
+    h = Harness(cushions_per_load=2)
+    h.command("auto")
+    h.run(1.0, "far")
+    h.act.eject_ok = False
+    assert h.run(1.0, "near") == "WARY"
+    h.run(0.5, "sit_sign")
+    assert "ESCAPE" in h.states
+    assert h.act.ejects == 1 and h.bh.ctx.cushions == 2

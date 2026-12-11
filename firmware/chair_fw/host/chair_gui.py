@@ -578,6 +578,8 @@ class App:
         self.stack = CushionStack()  # 座布団の残りの枚数・シリンダの位置（cushion.py．hw_bridge と同じ組み立て方）
         self.stack_after = None      # 座布団の手順がうまく終わったときの (位置, 枚数, 押し上げ済み)
         self.auto = None           # 自動運転中の AutoRun
+        self.auto_pending = None   # 押し上げ終わったら送る指令（'auto'）
+        self.auto_pending_t = 0.0
         self.cam = None            # カメラの確認中の AutoRun（cam_check.py）
         self.cam_cfg = None
         self.cam_det = None
@@ -961,12 +963,16 @@ class App:
         st.per_load, st.top_ms, st.step_ms = (values[k] for k in HW_CUSHION)
         st.home_lines, st.eject_lines = values['reload_steps'], values['eject_steps']
         st.count = min(st.count, st.per_load)
-        after = bool(read_hw_yaml().get('arm_after_eject', True))
+        saved = read_hw_yaml()
+        # 投げたあと（hw_bridge と同じ）：最後の 1 枚なら 0 点まで下げる，残っていれば次の 1 枚を押し上げる
+        if saved.get('lower_when_empty', True) and st.count <= 1:
+            after = ('reload',)
+        else:
+            after = ('arm',) if saved.get('arm_after_eject', True) else ()
         if what == 'eject':      # 自動運転の射出と同じ（押し上げていなければ押し上げてから投げる）
-            parts = ('eject',) if st.armed else ('arm', 'eject')
-            parts += ('arm',) if after else ()
+            parts = (('eject',) if st.armed else ('arm', 'eject')) + after
         elif what == 'fire':     # コントローラの B：今の高さのまま投げる
-            parts = ('eject', 'arm') if after else ('eject',)
+            parts = ('eject',) + after
         else:
             parts = (what,)
         lines, pos, n, ready = st.plan(parts)
@@ -1068,6 +1074,8 @@ class App:
                      takefocus=0).pack(side='left', padx=4)
         self.auto_view = tk.BooleanVar(value=False)
         ttk.Checkbutton(top, text='カメラの画像を表示', variable=self.auto_view, takefocus=0).pack(side='left', padx=4)
+        self.auto_rec = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top, text='記録する（bags/auto_日時）', variable=self.auto_rec, takefocus=0).pack(side='left', padx=4)
         self.auto_btn = ttk.Button(top, text='1. 起動', command=self.auto_toggle, takefocus=0)
         self.auto_btn.pack(side='left', padx=8)
         ttk.Label(f, text='起動すると Pico との接続を ROS に渡す（まだ走らないが，サーボは装填の位置に動く）．AUTO を押すと自動で動き出す．\n'
@@ -1515,10 +1523,16 @@ class App:
             return
         self.hist.clear()
         self.cfg['port'] = port
-        self.auto = AutoRun(['--port', port, '--mode', AUTO_MODES[self.auto_mode.get()], '--rotate', str(self.cfg['cam_rotate'])] + (['--view'] if self.auto_view.get() else []))
+        st = self.stack
+        rec_name = time.strftime('auto_%Y%m%d_%H%M%S')
+        rec = ['--record', rec_name, '--bag-dir', BAG_DIR] if self.auto_rec.get() else []
+        handover = [] if st.pos_ms is None else ['--cushion-state', f'{st.count},{st.pos_ms},{int(st.ready)}']  # 押し上げた状態を ROS に渡す
+        self.auto = AutoRun(['--port', port, '--mode', AUTO_MODES[self.auto_mode.get()], '--rotate', str(self.cfg['cam_rotate'])]
+                            + (['--view'] if self.auto_view.get() else []) + handover + rec)
+        self.auto_pending = None
         self.auto_btn.configure(text='終了')
         self.conn_label.configure(text='自動運転（ROS が接続）', bg='#1e88e5', fg='white')
-        self.logline(f'自動運転を起動: {self.auto_mode.get()}')
+        self.logline(f'自動運転を起動: {self.auto_mode.get()}' + (f'（記録 bags/{rec_name}）' if rec else ''))
 
     def _auto_check_hw(self):
         """画面の設定と hardware.yaml（ROS が読む）の違い，サーボの位置を確かめる．起動してよければ True"""
@@ -1542,9 +1556,22 @@ class App:
         return True
 
     def auto_cmd(self, cmd):
-        if self.auto:
-            self.auto.send(cmd)
-            self.logline(f'自動運転: {cmd}')
+        if not self.auto:
+            return
+        s, b = self.auto.hw, self.auto.state
+        # 残りは behavior の枚数で見る（最後の 1 枚を投げて下げたあと，hw_bridge は入れ直した前提の枚数になっている）
+        left = b.get('cushions', 0) if b else 0
+        if cmd == 'auto' and s and left > 0 and not s.get('armed') and not s.get('sequence'):
+            # 押し上げていないと，逃げてから投げるまでに 0 点に縮めて押し上げる時間（10 秒以上）がかかる
+            self.auto.send('ejector_arm')
+            self.auto_pending = 'auto'
+            self.logline('押し上げていないので，押し上げてから AUTO にする')
+            return
+        if self.auto_pending and cmd != 'auto':
+            self.auto_pending = None  # ほかの操作をしたら，押し上げたあとの AUTO はやめる
+            self.logline('押し上げたあとの AUTO はやめた')
+        self.auto.send(cmd)
+        self.logline(f'自動運転: {cmd}')
 
     def _auto_logline(self, text):
         t = self.auto_log
@@ -1594,6 +1621,15 @@ class App:
                                 + (f"　【射出機構が動作中: {s['sequence']}】" if s and s.get('sequence') else '')
                                 + ('' if s else '　【Pico と通信していない】') if st else '')
         run = bool(st) and not a.stop_t
+        if self.auto_pending and s and not s.get('sequence') and now - getattr(self, 'auto_pending_t', 0) > 1.0:
+            if s.get('armed'):
+                self.auto.send(self.auto_pending)
+                self.logline(f'押し上げた．自動運転: {self.auto_pending}')
+            else:
+                self.logline('押し上げられなかったので AUTO にしない（ログを見て，もう一度「2. AUTO 開始」）')
+            self.auto_pending = None
+        if self.auto_pending is None:
+            self.auto_pending_t = now
         for cmd, where in (('auto', 'MANUAL'), ('manual', 'AUTO'), ('reset', 'EMERGENCY'),
                            ('ejector_reload', 'MANUAL'), ('reload', 'MANUAL'), ('ejector_arm', 'MANUAL')):
             ok = run and where in parts and (s is not None or cmd in ('manual', 'reload'))
@@ -1604,6 +1640,14 @@ class App:
             self.auto_btns[cmd].configure(state='normal' if ok else 'disabled')
 
     def _auto_end(self):
+        s = self.auto.hw if self.auto else None
+        if s and 'cushions' in s and not s.get('sequence'):
+            # ROS の最後の状態を引き継ぐ（位置が分からなければ分からないまま）
+            self.stack.count, self.stack.pos_ms = s['cushions'], s.get('cyl_pos_ms')
+            self.stack.ready = bool(s.get('armed'))
+        else:
+            self._cushion_unknown()
+        self._draw_cushion()
         self.auto = None
         self.auto_btn.configure(text='1. 起動')
         self.auto_label.configure(text='停止中', bg=OFF_COLOR)

@@ -25,8 +25,10 @@ from launch.actions import (DeclareLaunchArgument, ExecuteProcess, OpaqueFunctio
                             UnsetEnvironmentVariable)
 from launch_ros.actions import Node
 
+# 自動運転のときも同じ（hw/status・cmd_vel・rosout で，射出の手順・走行の指令・ログも残る）
 RECORD_TOPICS = ["/perception/detections", "/perception/person_state", "/front_camera/camera_info",
-                 "/front_camera/image_raw/compressed", "/behavior/state"]
+                 "/front_camera/image_raw/compressed", "/behavior/state", "/hw/status", "/cmd_vel",
+                 "/safety/status", "/rosout"]
 
 
 def _dds_profile(value):

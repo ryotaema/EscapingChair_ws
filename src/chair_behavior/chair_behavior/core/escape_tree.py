@@ -68,8 +68,15 @@ class EjectCushion(py_trees.behaviour.Behaviour):
             self.ctx.cushions = max(0, self.ctx.cushions - 1)
             self._handle = self.ctx.actuators.eject()
         if not self._handle.done():
-            return Status.FAILURE if elapsed > p.eject_delay_s + p.eject_timeout_s else Status.RUNNING
-        return Status.SUCCESS if self._handle.succeeded() else Status.FAILURE
+            if elapsed > p.eject_delay_s + p.eject_timeout_s:
+                return self._failed()
+            return Status.RUNNING
+        return Status.SUCCESS if self._handle.succeeded() else self._failed()
+
+    def _failed(self) -> Status:
+        # 投げられなかった（射出機構が前の手順の途中など）→ 減らした枚数を戻す．戻さないと，残っているのに逃げなくなる
+        self.ctx.cushions += 1
+        return Status.FAILURE
 
 
 def build_escape_tree(ctx: "ChairContext") -> py_trees.behaviour.Behaviour:
