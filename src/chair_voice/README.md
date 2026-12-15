@@ -117,6 +117,12 @@ ros2 launch chair_bringup voice.launch.py source:=~/photos       # 画像のフ�
 ros2 topic pub --once /voice/taunt chair_interfaces/msg/TauntEvent "{kind: 4}"   # 合図を手で出す
 ```
 
+GUI（`firmware/chair_fw/host/chair_gui.py`）からも試せる．
+- 「音声」タブ：voice_node だけを起動して，種類ごとのボタンでしゃべらせる（「カメラと認識も起動」で画像を見て煽る）．Ollama と VOICEVOX につながるかも出る．
+- 「自動運転」タブ：「しゃべる」に印を付けて起動すると，`voice:=true` で動く．
+
+コントローラ（`joy:=true` か GUI）でもしゃべらせられる．十字キー右で画像を見て煽る（逃げ切ったと同じ），左で決まったセリフ．AUTO 中でも効く．
+
 ログに，合図から言い終わるまでの時間と，モデルにかかった時間が出る．
 
 モデルに見せた画像と出力を見るには，`voice.yaml` の `save_dir` にフォルダを書く（例 `~/voice_log`）．

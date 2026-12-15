@@ -12,6 +12,7 @@
   - 自動テスト: 通信・非常停止・通信断・各モーター・サーボ・シリンダを順に試し，bench_results/ に記録する
   - 自動運転: robot.launch.py を起動して AUTO を始める・止める（裏方は auto_run.py）
   - カメラ: カメラと認識だけを起動し（走らない），距離・腰の高さと座る兆候の条件を見る（裏方は cam_check.py）
+  - 音声: voice_node を起動し，ボタンやコントローラ（十字キー右 / 左）でしゃべらせる（裏方は voice_check.py）
   - STATUS を CSV に記録（加減速の時間を測って sim に入れる用）
 全停止は Esc かスペース，または左下の赤いボタン．ウィンドウを閉じたときも出力を全部止める．
 Pico は CMD_DRIVE が 200 ms 来ないと止まるので，この GUI が裏で 50 Hz の指令を送り続けている．
@@ -54,6 +55,7 @@ BAG_DIR = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'bags'))  # カ�
 POSTURES = ['不明', '立つ', 'しゃがむ', '座る', '床に座る']   # PersonState.POSTURE_*
 INTENTS = ['-', '近づく', 'SIT_SIGN']                        # PersonState.INTENT_*
 FACINGS = {'?': '不明', 'FRONT': '正面', 'BACK': '後ろ', 'SIDE': '横'}  # chair_perception の classify.FACING_NAMES
+VOICE_KINDS = (('逃げ切った（画像を見て煽る）', 4), ('尻もち（画像を見て煽る）', 2), ('座られた', 3), ('フェイント', 1), ('時々', 0))
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
 HW_CUSHION = ['cushions_per_load', 'cushion_top_ms', 'cushion_step_ms']
 CUSHION_MAX = 3
@@ -81,6 +83,7 @@ DEFAULTS = {
     'cyl_ms': 500,
     'cyl_duty': 100,
     'cam_rotate': -90,     # カメラの画像を時計回りに回す角度．ジグで縦長に付けているので -90（反時計回り）
+    'auto_voice': False,   # 自動運転でしゃべる（voice:=true）
 }
 
 STATE_COLORS = {  # 立っているときの色
@@ -584,6 +587,7 @@ class App:
         self.cam_cfg = None
         self.cam_det = None
         self.cam_det_t = 0.0
+        self.voice = None          # 音声の確認中の AutoRun（voice_check.py）
         self.hw_vars = {}
         self.last_tick = time.monotonic()
 
@@ -646,7 +650,8 @@ class App:
         nb.pack(fill='both', expand=True)
         for title, fn in (('走行', self._build_drive), ('サーボ', self._build_servo), ('シリンダ', self._build_cyl),
                           ('自動テスト', self._build_tests), ('設定・射出', self._build_hw),
-                          ('自動運転', self._build_auto), ('カメラ', self._build_cam), ('ログ', self._build_log)):
+                          ('自動運転', self._build_auto), ('カメラ', self._build_cam), ('音声', self._build_voice),
+                          ('ログ', self._build_log)):
             f = ttk.Frame(nb, padding=8)
             nb.add(f, text=title)
             fn(f)
@@ -726,7 +731,8 @@ class App:
         self.pad_label = ttk.Label(pf, text='', font=self.big)
         self.pad_label.pack(side='left')
         ttk.Label(pf, text='  LB＋左スティック上下 前後，右スティック左右 旋回（ふつうは「速さ」，LT を引くと「指令の上限」まで）．'
-                  '十字キー上下 シリンダ，B 射出（今の高さのまま投げ，次の 1 枚分だけ押し上げる）',
+                  '十字キー上下 シリンダ，B 射出（今の高さのまま投げ，次の 1 枚分だけ押し上げる）．'
+                  '十字キー右 / 左 しゃべる（「音声」タブで起動しているとき）',
                   foreground='#555', wraplength=560, justify='left').pack(side='left')
 
         jog = ttk.LabelFrame(f, text='押している間だけ動く（矢印キーでも可）', padding=8)
@@ -1076,10 +1082,14 @@ class App:
         ttk.Checkbutton(top, text='カメラの画像を表示', variable=self.auto_view, takefocus=0).pack(side='left', padx=4)
         self.auto_rec = tk.BooleanVar(value=True)
         ttk.Checkbutton(top, text='記録する（bags/auto_日時）', variable=self.auto_rec, takefocus=0).pack(side='left', padx=4)
+        self.auto_voice = tk.BooleanVar(value=bool(self.cfg['auto_voice']))
+        ttk.Checkbutton(top, text='しゃべる', variable=self.auto_voice, takefocus=0,
+                        command=lambda: self.cfg.__setitem__('auto_voice', self.auto_voice.get())).pack(side='left', padx=4)
         self.auto_btn = ttk.Button(top, text='1. 起動', command=self.auto_toggle, takefocus=0)
         self.auto_btn.pack(side='left', padx=8)
         ttk.Label(f, text='起動すると Pico との接続を ROS に渡す（まだ走らないが，サーボは装填の位置に動く）．AUTO を押すと自動で動き出す．\n'
-                  '全停止（Esc / Space / 赤いボタン）で ROS ごと終わる．キーはこの画面が手前のときだけ効くので，非常停止ボタンを手元に置く．',
+                  '全停止（Esc / Space / 赤いボタン）で ROS ごと終わる．キーはこの画面が手前のときだけ効くので，非常停止ボタンを手元に置く．\n'
+                  '「しゃべる」: 逃げ切った・尻もちなどで煽る（Ollama と VOICEVOX を先に起動）．「音声」タブのボタンとコントローラの十字キー右 / 左でもしゃべる．',
                   foreground='#555').pack(anchor='w', pady=(4, 6))
         self.auto_label = tk.Label(f, text='停止中', font=self.big, bg=OFF_COLOR, pady=6)
         self.auto_label.pack(fill='x')
@@ -1150,6 +1160,33 @@ class App:
             self.cam_lamps[key] = lb
         self.cam_log = tk.Text(f, height=5, width=40, font=self.mono, state='disabled', wrap='none')
         self.cam_log.pack(fill='both', expand=True, pady=(6, 0))
+
+    def _build_voice(self, f):
+        top = ttk.Frame(f)
+        top.pack(fill='x')
+        self.voice_cam = tk.BooleanVar(value=True)
+        ttk.Checkbutton(top, text='カメラと認識も起動（画像を見て煽る）', variable=self.voice_cam, takefocus=0).pack(side='left')
+        self.voice_btn = ttk.Button(top, text='起動', command=self.voice_toggle, takefocus=0)
+        self.voice_btn.pack(side='left', padx=8)
+        ttk.Button(top, text='サーバを確かめる', command=lambda: self.voice and self.voice.send('check'), takefocus=0).pack(side='left')
+        ttk.Label(f, text='voice_node だけを起動してしゃべらせる（椅子は走らない．Pico につながっていなくてよい）．Ollama と VOICEVOX を先に起動しておく．\n'
+                  '画像を見て煽るのは「逃げ切った」と「尻もち」．カメラを起動しないと画像がないので，決まったセリフになる．\n'
+                  '自動運転中は，下のボタンとコントローラ（十字キー右 = 画像を見て煽る，左 = 決まったセリフ）が自動運転の voice_node に届く'
+                  '（自動運転タブで「しゃべる」に印を付けて起動したとき）．\n'
+                  'セリフ・型・声は src/chair_bringup/config/voice.yaml（変えたら colcon build してから起動し直す）．',
+                  foreground='#555', justify='left').pack(anchor='w', pady=(4, 6))
+        self.voice_label = tk.Label(f, text='停止中', font=self.big, bg=OFF_COLOR, pady=6)
+        self.voice_label.pack(fill='x')
+        self.voice_srv = ttk.Label(f, text='Ollama: -　VOICEVOX: -')
+        self.voice_srv.pack(anchor='w', pady=(2, 6))
+        row = ttk.LabelFrame(f, text='しゃべらせる（しゃべっている途中は「座られた」以外は捨てられる）', padding=4)
+        row.pack(fill='x')
+        for text, kind in VOICE_KINDS:
+            ttk.Button(row, text=text, command=lambda k=kind: self.voice_say(k), takefocus=0).pack(side='left', padx=2)
+        self.voice_said = tk.Label(f, text='', font=self.big, anchor='w', fg='#1565c0')
+        self.voice_said.pack(fill='x', pady=(6, 0))
+        self.voice_log = tk.Text(f, height=12, font=self.mono, state='disabled', wrap='none')
+        self.voice_log.pack(fill='both', expand=True, pady=(6, 0))
 
     def _build_log(self, f):
         self.log = tk.Text(f, height=20, font=self.mono, state='disabled')
@@ -1506,6 +1543,9 @@ class App:
         if self.cam:
             messagebox.showwarning('カメラの確認中', '自動運転もカメラを使うので，先に「カメラ」タブで終了してください')
             return
+        if self.voice:
+            messagebox.showwarning('音声の確認中', '先に「音声」タブで終了してください（自動運転で「しゃべる」に印を付けると，そちらでしゃべる）')
+            return
         port = self.port_var.get().strip()
         if not port or not os.path.exists(port):
             messagebox.showwarning('Pico が無い', f'ポート {port or "（未選択）"} がありません．USB を確かめて「再検索」を押してください')
@@ -1528,7 +1568,8 @@ class App:
         rec = ['--record', rec_name, '--bag-dir', BAG_DIR] if self.auto_rec.get() else []
         handover = [] if st.pos_ms is None else ['--cushion-state', f'{st.count},{st.pos_ms},{int(st.ready)}']  # 押し上げた状態を ROS に渡す
         self.auto = AutoRun(['--port', port, '--mode', AUTO_MODES[self.auto_mode.get()], '--rotate', str(self.cfg['cam_rotate'])]
-                            + (['--view'] if self.auto_view.get() else []) + handover + rec)
+                            + (['--view'] if self.auto_view.get() else []) + (['--voice'] if self.auto_voice.get() else [])
+                            + handover + rec)
         self.auto_pending = None
         self.auto_btn.configure(text='終了')
         self.conn_label.configure(text='自動運転（ROS が接続）', bg='#1e88e5', fg='white')
@@ -1666,6 +1707,9 @@ class App:
         if self.auto:
             messagebox.showwarning('自動運転中', '自動運転もカメラを使うので，先に「自動運転」タブで終了してください')
             return
+        if self.voice and self.voice_cam.get():
+            messagebox.showwarning('音声の確認中', '音声タブもカメラを使っているので，先に「音声」タブで終了してください')
+            return
         if not os.path.exists(WS_SETUP):
             messagebox.showerror('起動できない', f'{WS_SETUP} がありません．先に colcon build --base-paths src --symlink-install')
             return
@@ -1764,6 +1808,76 @@ class App:
         lamps['run'].configure(text=f'SIT_SIGN 連続 {run}（最長 {best}）/ {need} で逃げる',
                                bg='#e53935' if run and run >= need else '#fdd835' if run else '#43a047' if best >= need > 0 else off)
 
+    # ---------------- 音声 ----------------
+    def voice_toggle(self):
+        if self.voice:
+            self.voice.stop()
+            return
+        if self.auto:
+            messagebox.showwarning('自動運転中', '自動運転中は，自動運転タブで「しゃべる」に印を付けて起動すると，ここのボタンでしゃべる')
+            return
+        if self.cam and self.voice_cam.get():
+            messagebox.showwarning('カメラの確認中', '先に「カメラ」タブで終了するか，「カメラと認識も起動」の印を外してください')
+            return
+        if not os.path.exists(WS_SETUP):
+            messagebox.showerror('起動できない', f'{WS_SETUP} がありません．先に colcon build --base-paths src --symlink-install')
+            return
+        args = ['--rotate', str(self.cfg['cam_rotate'])] + (['--camera'] if self.voice_cam.get() else [])
+        self.voice = AutoRun(args, script='voice_check.py')
+        self.voice_btn.configure(text='終了')
+        self.voice_srv.configure(text='Ollama: 確かめています…　VOICEVOX: 確かめています…')
+        self.logline('音声の確認を起動' + ('（カメラと認識も）' if self.voice_cam.get() else ''))
+
+    def voice_say(self, kind, who='ボタン'):
+        name = next((t for t, k in VOICE_KINDS if k == kind), str(kind))
+        if self.auto:
+            self.auto.send(f'say {kind}')
+        elif self.voice:
+            self.voice.send(f'say {kind}')
+        else:
+            self.logline(f'{who}: しゃべるには「音声」タブで起動するか，自動運転を「しゃべる」付きで起動する')
+            return
+        self.logline(f'{who}: しゃべる（{name}）')
+
+    def _pad_say(self, ps):
+        if ps.say >= 0:
+            self.voice_say(ps.say, 'コントローラ')
+
+    def _voice_logline(self, text):
+        t = self.voice_log
+        t.configure(state='normal')
+        t.insert('end', text + '\n')
+        t.delete('1.0', 'end-500l')
+        t.see('end')
+        t.configure(state='disabled')
+
+    def _tick_voice(self, now):
+        v = self.voice
+        v.send('ping')
+        while not v.q.empty():
+            d = v.q.get()
+            k = d.get('k')
+            if k == 'log':
+                self._voice_logline(d['text'])
+            elif k == 'said':
+                self.voice_said.configure(text=f"椅子「{d['text']}」")
+            elif k == 'server':
+                ok = d['ollama'] and d['model'] and d['voicevox']
+                self.voice_srv.configure(text=f"Ollama: {d['ollama'] or 'つながらない'}"
+                                         + ('' if d['model'] or not d['ollama'] else '（モデルが無い）')
+                                         + f"　VOICEVOX: {d['voicevox'] or 'つながらない'}",
+                                         foreground='#2e7d32' if ok else '#c62828')
+        if v.stop_t and v.alive and now - v.stop_t > AUTO_KILL_S:
+            v.kill()
+        if not v.alive:
+            self.voice = None
+            self.voice_btn.configure(text='起動')
+            self.voice_label.configure(text='停止中', bg=OFF_COLOR)
+            self.logline('音声の確認を終了')
+            return
+        self.voice_label.configure(text='終了しています…' if v.stop_t else 'しゃべれます（下のボタンかコントローラ）',
+                                   bg='#fb8c00' if v.stop_t else '#43a047')
+
     # ---------------- 周期処理 ----------------
     def tick(self):
         try:
@@ -1785,17 +1899,23 @@ class App:
             return
         if self.cam:
             self._tick_cam(now)
+        if self.voice:
+            self._tick_voice(now)
         if self.auto or not link:
             self.ramp = [0.0, 0.0]  # GUI から走らせていない間は 0（あとで古い値から動き出さない）
         if self.auto:
+            self._pad_say(self.pad.poll())  # 自動運転中のコントローラは，しゃべるボタンだけ
             self._tick_auto(now)
             self._draw_graph()
             return
         if not link:
+            if self.voice:
+                self._pad_say(self.pad.poll())
             return
 
         # コントローラ
         ps = self.pad.poll()
+        self._pad_say(ps)
         if not ps.deadman:
             self.pad_block = False
         lim = int(self.cfg['limit_mv'])
@@ -1944,6 +2064,8 @@ class App:
             self.auto.stop()
         if self.cam:
             self.cam.stop()
+        if self.voice:
+            self.voice.stop()
         self.root.destroy()
 
 

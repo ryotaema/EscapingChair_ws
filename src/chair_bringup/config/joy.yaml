@@ -32,3 +32,5 @@ joy_teleop:
     button_auto: 6            # OPTIONS / START（L1 と一緒に）：AUTO
     button_manual: 4          # SHARE / BACK：MANUAL（いつでも）
     button_reset: 5           # PS / ロゴのボタン（L1 と一緒に）：非常停止のあとの復帰
+    button_taunt: 14          # 十字キー 右：しゃべる（画像を見て煽る．いつでも．voice:=true のとき）
+    button_taunt_fixed: 13    # 十字キー 左：しゃべる（決まったセリフ）

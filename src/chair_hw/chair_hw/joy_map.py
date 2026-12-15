@@ -32,6 +32,8 @@ class JoyConfig:
     button_auto: int = 6          # OPTIONS（L1 と一緒に）：AUTO
     button_manual: int = 4        # SHARE：MANUAL（いつでも．止めたいとき）
     button_reset: int = 5         # PS（L1 と一緒に）：非常停止のあとの復帰
+    button_taunt: int = 14        # 十字キー 右：しゃべる（画像を見て煽る．いつでも．-1 で使わない）
+    button_taunt_fixed: int = 13  # 十字キー 左：しゃべる（決まったセリフ．画像を見ない）
 
 
 # ボタン → (呼ぶサービス, L1 が要るか, MANUAL のときだけか)
@@ -45,6 +47,9 @@ ACTIONS = {
     'reset': ('behavior/reset', True, False),
 }
 
+# しゃべるボタン → voice/taunt の kind（TauntEvent．4 = 逃げ切った（画像を見て煽る），0 = 時々（決まったセリフ））
+TAUNTS = {'taunt': 4, 'taunt_fixed': 0}
+
 
 @dataclass
 class JoyOutput:
@@ -54,6 +59,7 @@ class JoyOutput:
     deadman: bool = False     # L1 を押している
     services: tuple = ()      # 今回押されたボタンで呼ぶサービス
     refused: tuple = ()       # 押されたが条件を満たさなかったもの (名前, 理由)
+    taunts: tuple = ()        # 今回押されたしゃべるボタンの kind（L1 も MANUAL も要らない）
 
 
 def _get(seq, i, default=0):
@@ -102,5 +108,7 @@ class JoyMapper:
             else:
                 services.append(srv)
         out.services, out.refused = tuple(services), tuple(refused)
+        out.taunts = tuple(kind for name, kind in TAUNTS.items()
+                           if _get(buttons, getattr(c, f'button_{name}')) and not _get(self.prev, getattr(c, f'button_{name}')))
         self.prev = list(buttons)
         return out

@@ -4,6 +4,7 @@
   LB / L1 を押しながら 左スティック上下で前後，右スティック左右で旋回．LT / L2 を半分より深く引くと速く
   十字キー上 / 下      押している間シリンダを伸ばす / 縮める
   B / ○                射出（サーボで投げてリンクを戻す）
+  十字キー右 / 左      しゃべる（画像を見て煽る / 決まったセリフ．音声タブか自動運転でしゃべる設定のとき）
 pygame が無いとき・コントローラがつながっていないときは何もしない（GUI はそのまま使える）．
 """
 import os
@@ -29,6 +30,7 @@ class PadState:
     turbo: bool = False      # LT
     cyl: int = 0             # +1 伸ばす，-1 縮める
     fire: bool = False       # B を押した瞬間
+    say: int = -1            # しゃべるボタンを押した瞬間の kind（4 = 画像を見て煽る，0 = 決まったセリフ，-1 = なし）
 
 
 def shape(v, deadzone=DEADZONE):
@@ -57,6 +59,7 @@ class Pad:
         self.name = ''
         self.next_scan = 0.0
         self.prev_fire = False
+        self.prev_say = (False, False)
         if self.ok:
             try:
                 sdl_ctl.init()
@@ -80,6 +83,7 @@ class Pad:
                 self.ctl = sdl_ctl.Controller(i)
                 self.name = sdl_ctl.name_forindex(i) or f'#{i}'
                 self.prev_fire = True  # つないだ瞬間に押されていても射出しない
+                self.prev_say = (True, True)
                 return
 
     def poll(self) -> PadState:
@@ -105,6 +109,12 @@ class Pad:
                          fire=fire and not self.prev_fire)
             up, down = b(pygame.CONTROLLER_BUTTON_DPAD_UP), b(pygame.CONTROLLER_BUTTON_DPAD_DOWN)
             s.cyl = 1 if up and not down else -1 if down and not up else 0
+            say = (bool(b(pygame.CONTROLLER_BUTTON_DPAD_RIGHT)), bool(b(pygame.CONTROLLER_BUTTON_DPAD_LEFT)))
+            if say[0] and not self.prev_say[0]:
+                s.say = 4
+            elif say[1] and not self.prev_say[1]:
+                s.say = 0
+            self.prev_say = say
             self.prev_fire = fire
             return s
         except pygame.error:

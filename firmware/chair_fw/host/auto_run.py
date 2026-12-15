@@ -3,6 +3,7 @@
 
 GUI が install/setup.bash を読んだ bash から起動する（手で起動するものではない）．
   標準入力: 1 行 1 命令．ping / auto / manual / reset / reload / ejector_reload / ejector_arm / alarm_reset / stop
+            say N（voice/taunt に kind N を出す．--voice のときしゃべる）
   標準出力: 1 行 1 つの JSON．{"k": "log" | "state" | "hw", ...}
 次のどれでも robot.launch.py ごと止める（hw_bridge が出力を全部止めて終わる．通信が切れれば Pico も 200 ms で止まる）:
   stop が来た，標準入力が閉じた（GUI が落ちた），ping が PING_TIMEOUT_S 来ない（GUI が固まった），このプロセスが死んだ
@@ -116,6 +117,7 @@ def main():
     ap.add_argument('--bag-dir', default='bags')
     ap.add_argument('--cushion-state', default='', help='GUI から引き継ぐ座布団の状態 "残り,シリンダの位置 ms,押し上げ済み 0/1"')
     ap.add_argument('--rotate', default='-90', help='カメラの画像を時計回りに回す角度（ジグで縦長なら -90）')
+    ap.add_argument('--voice', action='store_true', help='しゃべる（voice_node．Ollama と VOICEVOX が要る）')
     a = ap.parse_args()
 
     for s in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
@@ -125,7 +127,7 @@ def main():
 
     import rclpy
     from ament_index_python.packages import get_package_prefix, get_package_share_directory
-    from chair_interfaces.msg import RobotState
+    from chair_interfaces.msg import RobotState, TauntEvent
     from rclpy.signals import SignalHandlerOptions
     from std_msgs.msg import String
     from std_srvs.srv import Trigger
@@ -165,6 +167,16 @@ def main():
         cli.call_async(Trigger.Request()).add_done_callback(done)
 
     clients = {k: node.create_client(Trigger, v) for k, v in SERVICES.items()}
+    taunt_pub = node.create_publisher(TauntEvent, 'voice/taunt', 10)
+
+    def say(arg):
+        if not a.voice:
+            log('しゃべる設定で起動していないので，しゃべらない（「しゃべる」に印を付けて起動し直す）')
+            return
+        m = TauntEvent(kind=int(arg), state='GUI')
+        m.header.stamp = node.get_clock().now().to_msg()
+        taunt_pub.publish(m)
+        log(f'しゃべる合図（kind {arg}）を出した')
 
     def poll():
         """命令と見張り．止める理由があれば quit_reason に入れる"""
@@ -178,6 +190,8 @@ def main():
                 quit_reason.append('停止の操作')
             elif cmd in SERVICES:
                 call(cmd)
+            elif cmd.startswith('say ') and cmd[4:].isdigit():
+                say(cmd[4:])
         if time.monotonic() - st['ping'] > PING_TIMEOUT_S:
             quit_reason.append('GUI から応答がない')
         if st['launch'] and st['launch'].poll() is not None:
@@ -195,7 +209,8 @@ def main():
             node.create_subscription(String, 'hw/status', on_hw, 10)
             st['launch'] = spawn(['ros2', 'launch', 'chair_bringup', 'robot.launch.py', f'port:={a.port}',
                                   'autostart:=false', f'perception:={"none" if scenario else "camera"}',
-                                  f'view:={"true" if a.view else "false"}', f'rotate:={a.rotate}']
+                                  f'view:={"true" if a.view else "false"}', f'rotate:={a.rotate}',
+                                  f'voice:={"true" if a.voice else "false"}']
                                  + ([f'cushion_state:={a.cushion_state}'] if a.cushion_state else [])
                                  + ([f'record:={a.record}', f'bag_dir:={a.bag_dir}'] if a.record and not scenario else []))
         while not quit_reason:

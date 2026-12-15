@@ -4,6 +4,7 @@
   シリンダ      manual/cyl（Int8：+1 伸ばす，-1 縮める）→ hw_bridge
   射出など      ejector/fire・arm・reload，behavior/auto・manual・reset・reload を呼ぶ．
                 射出できたら behavior/ejected も呼ぶ（射出済みにして，座布団を入れるまで逃げないようにする）
+  しゃべる      voice/taunt（TauntEvent）→ voice_node．十字キー右で画像を見て煽る，左で決まったセリフ（いつでも）
 
 L1 を押している間だけ走る（L2 / LT で最高速）．射出（サーボだけ）・十字キーのシリンダは behavior が MANUAL のときだけ（L1 は要らない）．
 コントローラの入力が joy_timeout_s 来なくなったら（線が抜けた，電池切れ）止める．
@@ -14,7 +15,7 @@ import json
 import time
 
 import rclpy
-from chair_interfaces.msg import RobotState
+from chair_interfaces.msg import RobotState, TauntEvent
 from geometry_msgs.msg import Twist
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
@@ -42,6 +43,7 @@ class JoyTeleop(Node):
         self.pending_auto = None  # 押し上げを頼んだ時刻（押し上げ終わったら AUTO にする）
         self.cmd_pub = self.create_publisher(Twist, 'manual/cmd_vel', 10)
         self.cyl_pub = self.create_publisher(Int8, 'manual/cyl', 10)
+        self.taunt_pub = self.create_publisher(TauntEvent, 'voice/taunt', 10)
         self.create_subscription(Joy, 'joy', self._on_joy, 10)
         self.cushions = 0  # behavior の残りの枚数
         self.create_subscription(RobotState, 'behavior/state', self._on_state, 10)
@@ -51,7 +53,7 @@ class JoyTeleop(Node):
         self.create_timer(0.05, self._tick)
         self.get_logger().info('LB を押しながら左スティック（前後）と右スティック（旋回）で走る．LT で最高速．'
                                'MANUAL のとき：B 射出（サーボ），十字キー上下 シリンダ，LB＋Y 押し上げ，LB＋A 座布団を入れられるように，'
-                               'X 座布団を入れた．BACK MANUAL，LB＋START AUTO，LB＋ロゴ 復帰')
+                               'X 座布団を入れた．BACK MANUAL，LB＋START AUTO，LB＋ロゴ 復帰．十字キー右 しゃべる（画像），左 しゃべる（決まったセリフ）')
 
     def _on_joy(self, msg: Joy):
         self.joy_t = time.monotonic()
@@ -71,6 +73,11 @@ class JoyTeleop(Node):
             self._call(srv)
         for name, why in self.out.refused:
             self.get_logger().warn(f'{name}: {why}')
+        for kind in self.out.taunts:
+            m = TauntEvent(kind=kind, state=self.state)
+            m.header.stamp = self.get_clock().now().to_msg()
+            self.taunt_pub.publish(m)
+            self.get_logger().info(f'しゃべる合図（kind {kind}）を出した')
 
     def _on_state(self, msg):
         self.state, self.cushions = msg.state, msg.cushions
