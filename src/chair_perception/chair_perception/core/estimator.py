@@ -27,11 +27,16 @@ _TOPDOWN = {
 AVAILABLE = sorted(MODELS) + sorted(_TOPDOWN)
 
 
+# どれかがあれば NVIDIA の GPU が使える．WSL には Linux のドライバがなく，Windows のドライバが libcuda を置く
+# （WSL の /dev/dxg は NVIDIA 以外の GPU でもできるので使わない）
+_NVIDIA_PATHS = ("/proc/driver/nvidia/version", "/dev/nvidia0", "/usr/lib/wsl/lib/libcuda.so.1")
+
+
 def _auto_device() -> str:
     """NVIDIA の GPU と，CUDA の使える onnxruntime の両方があれば cuda，なければ cpu"""
     import os
     import onnxruntime
-    gpu = os.path.exists("/proc/driver/nvidia/version") or os.path.exists("/dev/nvidia0")
+    gpu = any(os.path.exists(p) for p in _NVIDIA_PATHS)
     return "cuda" if gpu and "CUDAExecutionProvider" in onnxruntime.get_available_providers() else "cpu"
 
 

@@ -224,11 +224,11 @@ pip install --user --no-deps rtmlib==0.0.16 onnxruntime==1.23.2 coloredlogs huma
 動画か写真のフォルダで動かす．モデルは初回に自動で落ちてくる．
 
 ```bash
-ros2 launch chair_bringup perception.launch.py source:=$HOME/clip.mp4 view:=true device:=cuda   # GPU
-ros2 launch chair_bringup perception.launch.py source:=$HOME/clip.mp4 view:=true                # CPU
+ros2 launch chair_bringup perception.launch.py source:=$HOME/clip.mp4 view:=true
 ```
 
-**WSL で GPU を使うときは `device:=cuda` を付ける．** 既定の `auto` は Linux の NVIDIA ドライバのファイルで GPU を探すが，WSL にはそれがなく，CPU になる．
+NVIDIA の GPU と `onnxruntime-gpu` があれば GPU，なければ CPU を自動で選ぶ．ログの「使うモデル」の行が，GPU なら `rtmo_s（cuda）`，CPU なら `rtmo_t（cpu）` になる．
+GPU があるのに `cpu` になるときは，`ls /usr/lib/wsl/lib/libcuda.so.1` でファイルがあるかを見る（なければ Windows の NVIDIA ドライバを入れ直す）．
 
 **確認**：人に骨格が重なって表示される．GPU のときは，ログに `EP Error` や `Falling back to ['CPUExecutionProvider']` が**出ていない**こと．
 GPU を使えなかったときも，「使うモデル」の行は `cuda` のままなので，その行だけでは分からない．
