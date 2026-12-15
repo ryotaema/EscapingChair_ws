@@ -160,7 +160,7 @@ echo 'source ~/EscapingChair_ws/install/setup.bash' >> ~/.bashrc
 source ~/.bashrc
 ```
 
-**確認**：ビルドの最後が `Summary: 9 packages finished`．次が動き，状態が移り変わるログが出る（Ctrl+C で止める．止めたときに `Traceback` や `process has died` が出るのは問題ない）．
+**確認**：ビルドの最後が `Summary: 9 packages finished`（失敗したら「[困ったとき](#困ったとき)」へ）．次が動き，状態が移り変わるログが出る（Ctrl+C で止める．止めたときに `Traceback` や `process has died` が出るのは問題ない）．
 
 ```bash
 ros2 launch chair_bringup fake.launch.py scenario:=sit_failed
@@ -259,7 +259,8 @@ ros2 launch chair_bringup sim.launch.py gui:=false   # 重いとき：画面な�
 |---|---|
 | `apt` や `rosdep` が `Conflicting values set for option Signed-By` | ROS のリポジトリの二重登録．手順 4 の最初のとおり `ros2.list` を外し，`sudo apt update` |
 | `colcon build` で `ament_cmake` が見つからない | ROS を読み込んでいない．`source /opt/ros/humble/setup.bash`．ファイルがなければ手順 4 から．直したら `rm -rf build install log` してビルドし直す |
-| `ros2: command not found` | 同上 |
+| `colcon build` で `chair_gazebo` が失敗し，`PROTOBUF_NAMESPACE_OPEN` などのエラーが大量に出る | 標準より新しい protobuf を読んでいる．「[chair_gazebo が protobuf のエラーで失敗する](#chair_gazebo-が-protobuf-のエラーで失敗する)」へ |
+| `ros2: command not found` | ROS を読み込んでいない．`source /opt/ros/humble/setup.bash` |
 | `Package 'chair_bringup' not found` | `source ~/EscapingChair_ws/install/setup.bash`．ファイルがなければ手順 5 のビルドから |
 | `Ollama につながらない` | Windows で Ollama が動いているか．Windows のブラウザで <http://localhost:11434/api/version> が開けて WSL から届かないなら，手順 2 を見直す |
 | `VOICEVOX につながらない` | VOICEVOX のアプリを開く．Windows のブラウザで <http://localhost:50021/version> を開いて，同じように切り分ける |
@@ -268,6 +269,42 @@ ros2 launch chair_bringup sim.launch.py gui:=false   # 重いとき：画面な�
 | `開けない: 0` | カメラがない．`source:=` に写真のフォルダか動画を渡すか，`voice.launch.py` なら `camera:=false` |
 | GUI や画像の窓が出ない | `wsl --update` のあと `wsl --shutdown` |
 | GPU のメモリが足りない | Windows のタスクマネージャーで見る．VOICEVOX を CPU モードにするか，`voice.yaml` の `use_vlm: false` で画像を見ないようにする |
+
+### chair_gazebo が protobuf のエラーで失敗する
+
+Gazebo のヘッダは Ubuntu 22.04 標準の protobuf（3.12.4）用で，`PROTOBUF_NAMESPACE_OPEN` などは新しい版にはない．
+conda や自分で入れた新しい protobuf が先に見つかると，このエラーになる．
+
+**Gazebo を使わないなら**，`chair_gazebo` を外してビルドすればよい．使えなくなるのは `sim.launch.py`（手順 8）だけ．
+
+```bash
+cd ~/EscapingChair_ws
+rm -rf build install log
+colcon build --symlink-install --base-paths src --packages-ignore chair_gazebo
+source install/setup.bash
+```
+
+`--packages-skip` では `chair_bringup` も失敗するので，`--packages-ignore` にする．以後のビルドでも毎回付ける．
+
+**Gazebo も使うなら**，新しい protobuf がどこにあるかを調べる（`build/` を消す前に）．
+
+```bash
+cd ~/EscapingChair_ws
+grep -i protobuf build/chair_gazebo/CMakeCache.txt
+ls -d /usr/local/include/google/protobuf /usr/local/lib/cmake/protobuf 2>/dev/null
+which -a protoc python3 conda brew
+dpkg -l | grep -E 'libprotobuf-dev|protobuf-compiler'
+env | grep -E 'CMAKE_PREFIX_PATH|CPATH|CPLUS_INCLUDE_PATH|CONDA'
+```
+
+| 見つかった場所 | 直し方 |
+|---|---|
+| `miniconda3`，`anaconda3` など | `conda deactivate` して，`which python3` が `/usr/bin/python3` になってからビルドし直す |
+| `/home/linuxbrew` | brew を PATH から外した端末でビルドし直す |
+| `/usr/local` | 自分でソースから入れたもの．ほかで使っていないかを確かめてから，入れたときの手順で外す |
+| `dpkg` の版が `3.12.4` 以外 | PPA など別のリポジトリの版．標準の版に戻す |
+
+直したら，`rm -rf build install log` してからビルドし直す（古い場所が `build/` に残っていると，同じエラーになる）．
 
 ## ミラーモードが使えないとき
 
