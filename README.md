@@ -5,6 +5,7 @@
 - 動作環境: Ubuntu 22.04 / ROS 2 Humble
 - 設計メモ: [docs/architecture.md](docs/architecture.md)
 - 実機の調整と反映のしかた: [docs/tuning.md](docs/tuning.md)
+- Windows（WSL）で動かす: [docs/wsl_setup.md](docs/wsl_setup.md)
 - 元資料: `material/`（git 管理外。チーム内で別途共有）
 
 ## パッケージ
