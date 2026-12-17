@@ -9,7 +9,7 @@ voice:
   ros__parameters:
     ollama_url: http://localhost:11434
     model: qwen2.5vl:3b
-    keep_alive: 30m
+    keep_alive: 24h             # モデルを GPU に置いておく時間．短いと，しばらくしゃべらなかったあとの読み込み直し（十数秒）で時間切れになる
     num_ctx: 4096               # プロンプト（指示と画像）が約 1,600 トークン．超えると黙って切られる
     num_predict: 48
     temperature: 0.7

@@ -4,6 +4,7 @@ param(
     [switch]$Joy,
     [switch]$NoJoy,
     [switch]$TestJoy,
+    [switch]$Voice,
     [string]$Distro = 'Ubuntu-22.04'
 )
 $ErrorActionPreference = 'Stop'
@@ -37,11 +38,12 @@ function Find-ChairDevice($name) {
 
 $wslArgs = @('-d', $Distro, '--cd', $root, '--exec', 'bash', 'tools/start-chair.sh')
 $mode = if ($Joy) { 'true' } else { 'false' }
+$voiceMode = if ($Voice) { 'true' } else { 'false' }
 foreach ($name in $devices.Keys) {
     $dev = Find-ChairDevice $name
     Write-Host "$name $($dev.BusId) shared=$([bool]$dev.PersistedGuid) attached=$([bool]$dev.ClientIPAddress)"
 }
-if (!$TestJoy) { & wsl.exe @wslArgs preflight $mode }
+if (!$TestJoy) { & wsl.exe @wslArgs preflight $mode $voiceMode }
 if (!$TestJoy -and $LASTEXITCODE) { throw 'WSL preflight failed' }
 if ($Check) { exit 0 }
 
@@ -57,5 +59,5 @@ foreach ($name in $devices.Keys) {
     if ($LASTEXITCODE) { throw "Cannot attach $name" }
 }
 $action = if ($TestJoy) { 'test-joy' } elseif ($ConnectOnly) { 'verify' } else { 'launch' }
-& wsl.exe @wslArgs $action $mode
+& wsl.exe @wslArgs $action $mode $voiceMode
 exit $LASTEXITCODE

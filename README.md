@@ -75,11 +75,14 @@ Windows PowerShell からは以下のオプションも使える。
 .\Start-Chair.cmd -Joy           # F310（046d:c21d）必須。未接続なら中止
 .\Start-Chair.cmd -TestJoy       # 実機制御なしで F310 の入力だけを表示。終了は Ctrl+C
 .\Start-Chair.cmd -NoJoy         # F310 を使わずに起動
+.\Start-Chair.cmd -Voice         # しゃべる（voice:=true）．起動前に Ollama・モデル・VOICEVOX・paplay を確かめる
 usbipd list
 usbipd detach --busid 3-4       # Windows に戻す例。現時点の BUSID に置き換える
 ```
 
 ROS は `ROS_LOCALHOST_ONLY=1` で起動し，LAN に出さない（椅子のノート PC などの ROS と混ざらないように）．
+
+`-Voice` は Windows 側の Ollama と VOICEVOX に `localhost` でつなぐ（WSL のミラーモードが要る．準備は [docs/wsl_setup.md](docs/wsl_setup.md) の 2・3）．VOICEVOX のアプリは開いたままにする．
 
 前カメラは `/dev/v4l/by-id/*Innomaker-U20CAM*-video-index0`、Pico は `/dev/chair_mcu` が必要。カメラの権限が足りない場合は WSL で `sudo usermod -aG video "$USER"` を実行してログインし直す。
 

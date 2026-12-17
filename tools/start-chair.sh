@@ -29,6 +29,9 @@ if [[ $1 == preflight ]]; then
         ros2 pkg prefix joy
         command -v xboxdrv setfacl wsl.exe
     fi
+    if [[ $3 == true ]]; then
+        python3 tools/voice-preflight.py
+    fi
     echo 'WSL preflight OK'
     exit 0
 fi
@@ -49,4 +52,4 @@ if [[ $2 == true ]]; then
 fi
 echo "Device paths OK: /dev/chair_mcu ${cameras[0]}"
 [[ $1 == launch ]] || exit 0
-exec ros2 launch chair_bringup robot.launch.py port:=/dev/chair_mcu autostart:=false joy:="$2"
+exec ros2 launch chair_bringup robot.launch.py port:=/dev/chair_mcu autostart:=false joy:="$2" voice:="${3:-false}"
