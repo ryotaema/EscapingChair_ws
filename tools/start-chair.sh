@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -eo pipefail
 cd "$(dirname "$0")/.."
+# ROS は全部この PC の中で動くので，LAN に出さない（ミラーモードの WSL は LAN に直接つながり，
+# .bashrc の ROS_DOMAIN_ID もここでは読まれないので，椅子のノート PC などの ROS と混ざるおそれがある）
+export ROS_LOCALHOST_ONLY=1
 if [[ $1 == test-joy ]]; then
     bash tools/chair-f310.sh
     source /opt/ros/humble/setup.bash
@@ -21,7 +24,7 @@ if [[ $1 != verify ]]; then
 fi
 if [[ $1 == preflight ]]; then
     ros2 pkg prefix chair_bringup
-    python3 -c 'import serial, cv2, onnxruntime, chair_interfaces.msg; from rtmlib import RTMO'
+    python3 -c 'import cv2, onnxruntime, chair_interfaces.msg; from rtmlib import RTMO'
     if [[ $2 == true ]]; then
         ros2 pkg prefix joy
         command -v xboxdrv setfacl wsl.exe

@@ -79,6 +79,8 @@ usbipd list
 usbipd detach --busid 3-4       # Windows に戻す例。現時点の BUSID に置き換える
 ```
 
+ROS は `ROS_LOCALHOST_ONLY=1` で起動し，LAN に出さない（椅子のノート PC などの ROS と混ざらないように）．
+
 前カメラは `/dev/v4l/by-id/*Innomaker-U20CAM*-video-index0`、Pico は `/dev/chair_mcu` が必要。カメラの権限が足りない場合は WSL で `sudo usermod -aG video "$USER"` を実行してログインし直す。
 
 F310 は systemd と uinput を有効にした WSL で、Ubuntu の `xboxdrv` と `acl` を使う。起動ファイルは WSL の root 権限で一時サービス `chair-f310.service` を開始し、仮想パッドだけに利用者の読み取り権限を付ける。ROS 2 は一般ユーザーで起動する。SDL が認識するパッドが複数ある場合は中止する。ドライバーは ROS 2 終了後も再利用できる。停止するには WSL で `sudo systemctl stop chair-f310` を実行する。
