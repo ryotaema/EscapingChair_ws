@@ -61,6 +61,30 @@ ros2 service call /behavior/auto std_srvs/srv/Trigger   # 端末3: AUTO 開始
 
 ## 実機で動かす
 
+### Windows から WSL 2 で起動する
+
+Windows 側で `Start-Chair.cmd` をダブルクリックする。既定は Ubuntu-22.04、usbipd-win 5.3、ビルド済みのワークスペースを想定。初回は未共有の機器ごとに Windows の管理者確認が出る。共有設定は終了後も残る。転送中は Windows のカメラアプリなどからは利用できない。
+
+Pico（2e8a:000a）と前カメラ（0c45:6366）を USB ID で探す。Logitech F310 は背面を X にして起動前に接続すると自動で有効になる。接続済みなら再接続を省き、同じ ID が複数ある場合は中止する。WSL でデバイスへのアクセスを確認後、MANUAL で起動する。初回のモデル取得にはネット接続が必要。終了は Ctrl+C。抜き差し後は再実行する。
+
+Windows PowerShell からは以下のオプションも使える。
+
+```powershell
+.\Start-Chair.cmd -Check         # Windows の認識状況と WSL の依存関係だけを確認
+.\Start-Chair.cmd -ConnectOnly   # USB を共有・接続し、デバイスの権限まで確認
+.\Start-Chair.cmd -Joy           # F310（046d:c21d）必須。未接続なら中止
+.\Start-Chair.cmd -TestJoy       # 実機制御なしで F310 の入力だけを表示。終了は Ctrl+C
+.\Start-Chair.cmd -NoJoy         # F310 を使わずに起動
+usbipd list
+usbipd detach --busid 3-4       # Windows に戻す例。現時点の BUSID に置き換える
+```
+
+前カメラは `/dev/v4l/by-id/*Innomaker-U20CAM*-video-index0`、Pico は `/dev/chair_mcu` が必要。カメラの権限が足りない場合は WSL で `sudo usermod -aG video "$USER"` を実行してログインし直す。
+
+F310 は systemd と uinput を有効にした WSL で、Ubuntu の `xboxdrv` と `acl` を使う。起動ファイルは WSL の root 権限で一時サービス `chair-f310.service` を開始し、仮想パッドだけに利用者の読み取り権限を付ける。ROS 2 は一般ユーザーで起動する。SDL が認識するパッドが複数ある場合は中止する。ドライバーは ROS 2 終了後も再利用できる。停止するには WSL で `sudo systemctl stop chair-f310` を実行する。
+
+### ROS 2 から直接起動する
+
 Pico のファームの書き込みと配線・動作の確認は [firmware/chair_fw/bringup.md](firmware/chair_fw/bringup.md)．
 
 ```bash

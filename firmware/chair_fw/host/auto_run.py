@@ -75,8 +75,15 @@ def _preexec():
 
 
 def spawn(cmd):
+    # Start-Chair.cmd 経由でない GUI でも、ROS の子プロセスに認識用の依存を渡す。
+    env = os.environ.copy()
+    deps = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..',
+                                        '.venv', 'chair-perception'))
+    if cmd[:2] == ['ros2', 'launch'] and os.path.isdir(deps):
+        paths = env.get('PYTHONPATH', '').split(os.pathsep)
+        env['PYTHONPATH'] = os.pathsep.join([deps] + [p for p in paths if p and p != deps])
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                         text=True, errors='replace', start_new_session=True, preexec_fn=_preexec)
+                         text=True, errors='replace', start_new_session=True, preexec_fn=_preexec, env=env)
 
     def pump():
         for line in p.stdout:
