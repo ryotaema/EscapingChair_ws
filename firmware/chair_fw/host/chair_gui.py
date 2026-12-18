@@ -42,6 +42,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import chair_mcu as cm  # noqa: E402
 import eject_seq  # noqa: E402
 import pad as padlib  # noqa: E402
+import voice_lines  # noqa: E402
 from cushion import CushionStack  # noqa: E402
 from mcu_link import Link, find_ports  # noqa: E402
 
@@ -1198,7 +1199,7 @@ class App:
                   '画像を見て煽るのは「逃げ切った」と「尻もち」．カメラを起動しないと画像がないので，決まったセリフになる．\n'
                   '自動運転中は，下のボタンとコントローラ（十字キー右 = 画像を見て煽る，左 = 決まったセリフ，RB＋十字キー = あいさつなど）が自動運転の voice_node に届く'
                   '（自動運転タブで「しゃべる」に印を付けて起動したとき）．\n'
-                  'セリフ・型・声は src/chair_bringup/config/voice.yaml（変えたら colcon build してから起動し直す）．',
+                  'セリフ・型・声は src/chair_bringup/config/voice.yaml．決まったセリフは下の枠で足して保存できる（voice_node を起動し直すと効く）．',
                   foreground='#555', justify='left').pack(anchor='w', pady=(4, 6))
         self.voice_label = tk.Label(f, text='停止中', font=self.big, bg=OFF_COLOR, pady=6)
         self.voice_label.pack(fill='x')
@@ -1208,10 +1209,176 @@ class App:
         row.pack(fill='x')
         for text, kind in VOICE_KINDS:
             ttk.Button(row, text=text, command=lambda k=kind: self.voice_say(k), takefocus=0).pack(side='left', padx=2)
+        self._build_lines(f)
         self.voice_said = tk.Label(f, text='', font=self.big, anchor='w', fg='#1565c0')
         self.voice_said.pack(fill='x', pady=(6, 0))
-        self.voice_log = tk.Text(f, height=12, font=self.mono, state='disabled', wrap='none')
+        self.voice_log = tk.Text(f, height=6, font=self.mono, state='disabled', wrap='none')
         self.voice_log.pack(fill='both', expand=True, pady=(6, 0))
+
+    # ---------------- 決まったセリフの編集（voice_lines.py） ----------------
+    def _build_lines(self, f):
+        ed = ttk.LabelFrame(f, text='決まったセリフ（voice.yaml の lines．候補が複数なら毎回どれか 1 つを言う）', padding=4)
+        ed.pack(fill='x', pady=(6, 0))
+        top = ttk.Frame(ed)
+        top.pack(fill='x')
+        ttk.Label(top, text='種類').pack(side='left')
+        self.lines_kind = tk.StringVar(value=voice_lines.KIND_LABELS[0][1])
+        cb = ttk.Combobox(top, textvariable=self.lines_kind, values=[t for _, t in voice_lines.KIND_LABELS],
+                          state='readonly', width=34, takefocus=0)
+        cb.pack(side='left', padx=4)
+        cb.bind('<<ComboboxSelected>>', lambda e: self._lines_show())
+        ttk.Button(top, text='voice.yaml に保存', command=self.lines_save, takefocus=0).pack(side='right')
+        ttk.Button(top, text='読み直す', command=self.lines_load, takefocus=0).pack(side='right', padx=4)
+        body = ttk.Frame(ed)
+        body.pack(fill='x', pady=(4, 0))
+        self.lines_list = tk.Listbox(body, height=5, exportselection=False, activestyle='none')
+        self.lines_list.pack(side='left', fill='both', expand=True)
+        self.lines_list.bind('<<ListboxSelect>>', lambda e: self._lines_pick())
+        self.lines_list.bind('<Double-Button-1>', lambda e: self.lines_preview())
+        side = ttk.Frame(body)
+        side.pack(side='left', fill='y', padx=(6, 0))
+        for text, fn in (('↑', lambda: self.lines_move(-1)), ('↓', lambda: self.lines_move(1)), ('消す', self.lines_delete)):
+            ttk.Button(side, text=text, command=fn, takefocus=0, width=6).pack(pady=1)
+        row = ttk.Frame(ed)
+        row.pack(fill='x', pady=(4, 0))
+        self.lines_text = tk.StringVar()
+        en = ttk.Entry(row, textvariable=self.lines_text)
+        en.pack(side='left', fill='x', expand=True)
+        en.bind('<Return>', lambda e: self.lines_add())
+        # この欄ではスペースを空白として入れる（GUI 全体の「スペースで全停止」に渡さない．Esc の全停止はそのまま効く）
+        en.bind('<space>', lambda e: (en.insert('insert', ' '), 'break')[1])
+        ttk.Button(row, text='追加', command=self.lines_add, takefocus=0).pack(side='left', padx=(4, 0))
+        ttk.Button(row, text='選んだ行と置き換える', command=self.lines_replace, takefocus=0).pack(side='left', padx=(4, 0))
+        ttk.Button(row, text='試しに聞く', command=self.lines_preview, takefocus=0).pack(side='left', padx=(4, 0))
+        self.lines_status = ttk.Label(ed, text='', foreground='#555')
+        self.lines_status.pack(anchor='w', pady=(2, 0))
+        ttk.Label(ed, text='一覧で選ぶと下の欄に入る（ダブルクリックで試しに聞く）．「試しに聞く」は VOICEVOX から直接鳴らす'
+                  '（voice_node を起動していなくてよい．声は voice_node と同じ）．',
+                  foreground='#555').pack(anchor='w')
+        self.lines_data, self.lines_dirty = {}, False
+        self.lines_q = queue.Queue()
+        self.lines_load()
+        self._lines_poll()
+
+    def _lines_key(self):
+        return next(k for k, t in voice_lines.KIND_LABELS if t == self.lines_kind.get())
+
+    def _lines_set_status(self, text):
+        self.lines_status.configure(text=('（保存していない変更があります）　' if self.lines_dirty else '') + text)
+
+    def lines_load(self):
+        try:
+            self.lines_data = voice_lines.read_lines()
+        except (OSError, ValueError) as e:
+            messagebox.showerror('voice.yaml を読めない', str(e))
+            return
+        self.lines_dirty = False
+        self._lines_show()
+        self._lines_set_status(f'読んだ: {os.path.relpath(voice_lines.VOICE_YAML, os.getcwd())}')
+
+    def _lines_show(self, select=None):
+        items = self.lines_data.get(self._lines_key(), [])
+        self.lines_list.delete(0, 'end')
+        for s in items:
+            self.lines_list.insert('end', s)
+        if select is not None and 0 <= select < len(items):
+            self.lines_list.selection_set(select)
+            self.lines_list.see(select)
+
+    def _lines_sel(self):
+        sel = self.lines_list.curselection()
+        return sel[0] if sel else None
+
+    def _lines_pick(self):
+        i = self._lines_sel()
+        if i is not None:
+            self.lines_text.set(self.lines_list.get(i))
+
+    def _lines_entry(self):
+        text = ' '.join(self.lines_text.get().split())
+        if not text:
+            self._lines_set_status('下の欄にセリフを書く')
+        return text
+
+    def _lines_changed(self, items, select):
+        self.lines_data[self._lines_key()] = items
+        self.lines_dirty = True
+        self._lines_show(select)
+
+    def lines_add(self):
+        text = self._lines_entry()
+        if not text:
+            return
+        items = list(self.lines_data.get(self._lines_key(), []))
+        if text in items:
+            self._lines_set_status('同じセリフがもうある')
+            return
+        items.append(text)
+        self._lines_changed(items, len(items) - 1)
+        self.lines_text.set('')
+        self._lines_set_status(f'足した: {text}')
+
+    def lines_replace(self):
+        i, text = self._lines_sel(), self._lines_entry()
+        if i is None or not text:
+            if i is None:
+                self._lines_set_status('置き換える行を一覧で選ぶ')
+            return
+        items = list(self.lines_data.get(self._lines_key(), []))
+        items[i] = text
+        self._lines_changed(items, i)
+        self._lines_set_status(f'置き換えた: {text}')
+
+    def lines_delete(self):
+        i = self._lines_sel()
+        if i is None:
+            self._lines_set_status('消す行を一覧で選ぶ')
+            return
+        items = list(self.lines_data.get(self._lines_key(), []))
+        gone = items.pop(i)
+        self._lines_changed(items, min(i, len(items) - 1))
+        self._lines_set_status(f'消した: {gone}' + ('（0 個にすると，この種類は黙る）' if not items else ''))
+
+    def lines_move(self, d):
+        i = self._lines_sel()
+        items = list(self.lines_data.get(self._lines_key(), []))
+        if i is None or not 0 <= i + d < len(items):
+            return
+        items[i], items[i + d] = items[i + d], items[i]
+        self._lines_changed(items, i + d)
+
+    def lines_save(self):
+        try:
+            voice_lines.write_lines(self.lines_data)
+            self.lines_data = voice_lines.read_lines()  # 書いたものを読み直して確かめる
+        except (OSError, ValueError) as e:
+            messagebox.showerror('保存できない', str(e))
+            return
+        self.lines_dirty = False
+        self._lines_show(self._lines_sel())
+        msg = 'voice.yaml に保存した．しゃべっている voice_node には，起動し直すと効く'
+        self._lines_set_status(msg)
+        self.logline(msg)
+
+    def lines_preview(self):
+        text = self._lines_entry() if self.lines_text.get().strip() else ''
+        if not text:
+            i = self._lines_sel()
+            text = self.lines_list.get(i) if i is not None else ''
+        if not text:
+            self._lines_set_status('聞くセリフを書くか，一覧で選ぶ')
+            return
+        self._lines_set_status(f'音声を作っています: {text}')
+        voice_lines.preview(text, lambda err, t=text: self.lines_q.put((t, err)))
+
+    def _lines_poll(self):
+        try:
+            while True:
+                text, err = self.lines_q.get_nowait()
+                self._lines_set_status(f'VOICEVOX で鳴らせない: {err}' if err else f'鳴らした: {text}')
+        except queue.Empty:
+            pass
+        self.root.after(200, self._lines_poll)
 
     def _build_log(self, f):
         self.log = tk.Text(f, height=20, font=self.mono, state='disabled')
