@@ -57,7 +57,8 @@ INTENTS = ['-', '近づく', 'SIT_SIGN']                        # PersonState.IN
 FACINGS = {'?': '不明', 'FRONT': '正面', 'BACK': '後ろ', 'SIDE': '横'}  # chair_perception の classify.FACING_NAMES
 VOICE_KINDS = (('逃げ切った（画像を見て煽る）', 4), ('尻もち（画像を見て煽る）', 2), ('座られた', 3), ('フェイント', 1), ('時々', 0))
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
-HW_CUSHION = ['cushions_per_load', 'cushion_top_ms', 'cushion_step_ms']
+HW_CUSHION = ['cushions_per_load']
+HW_HEIGHTS = 'cushion_heights_ms'   # 残り 1 枚, 2 枚, … の高さ（枚数ごとの欄．HW_KEYS とは別に読み書きする）
 CUSHION_MAX = 4
 HW_KEYS = ['servo_hold_us', 'servo_fire_us', 'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m',
            'pulley_ratio', 'gear_ratio', 'max_mv'] + HW_CUSHION
@@ -827,8 +828,7 @@ class App:
         labels = {'servo_hold_us': 'サーボ 装填の位置 [µs]', 'servo_fire_us': 'サーボ 射出の位置 [µs]',
                   'mv_per_motor_rpm': '傾き [mV/rpm]', 'mv_offset': '切片 [mV]', 'wheel_radius_m': '車輪の半径 [m]',
                   'tread_m': 'トレッド [m]', 'pulley_ratio': 'プーリ比', 'gear_ratio': 'ギヤ比', 'max_mv': '指令の上限 [mV]',
-                  'cushions_per_load': f'装填枚数（1〜{CUSHION_MAX}）', 'cushion_top_ms': '残り 1 枚の高さ [ms]',
-                  'cushion_step_ms': '座布団 1 枚分 [ms]'}
+                  'cushions_per_load': f'装填枚数（1〜{CUSHION_MAX}）'}
         for i, key in enumerate(HW_KEYS):
             ttk.Label(grid, text=labels[key]).grid(row=i // 3, column=(i % 3) * 2, sticky='w', padx=(0, 4))
             ttk.Entry(grid, textvariable=self._hw_var(key), width=9).grid(row=i // 3, column=(i % 3) * 2 + 1, padx=(0, 16), pady=1)
@@ -838,15 +838,24 @@ class App:
         cu.pack(fill='x', pady=(6, 0))
         self.cushion_label = tk.Label(cu, text='', font=self.big, anchor='w')
         self.cushion_label.pack(fill='x')
+        hr = ttk.Frame(cu)
+        hr.pack(fill='x', pady=(4, 0))
+        ttk.Label(hr, text='投げる高さ（0 点から伸ばす時間 [ms]）').pack(side='left', padx=(0, 8))
+        self.height_vars = []
+        for n in range(1, CUSHION_MAX + 1):
+            var = tk.StringVar(value='')
+            self.height_vars.append(var)
+            ttk.Label(hr, text=f'残り {n} 枚').pack(side='left')
+            ttk.Entry(hr, textvariable=var, width=7).pack(side='left', padx=(2, 12))
         cb = ttk.Frame(cu)
         cb.pack(fill='x', pady=(4, 0))
         for text, parts in (('入れ直す（0 点まで縮め，残りを装填枚数にする）', 'reload'), ('押し上げる（残りの枚数の高さ）', 'arm'),
                             ('射出（投げて次の 1 枚を押し上げる）', 'eject')):
             ttk.Button(cb, text=text, takefocus=0, command=lambda p=parts: self.run_cushion(p)).pack(side='left', padx=(0, 6))
-        ttk.Label(cu, text='残り n 枚のとき，0 点から「残り 1 枚の高さ − 1 枚分 ×（n − 1）」まで伸ばす．位置が分からないとき'
-                  '（起動直後・手でシリンダを動かしたあと）は先に 0 点まで縮める．\n'
-                  'ただし投げた直後は 1 枚分だけ伸ばす（十字キーで 1 枚目の高さを合わせて B で投げたときも，2 枚目の高さになる）．'
-                  '装填枚数は入れる枚数と同じにする．自動運転にも保存した値が効く．',
+        ttk.Label(cu, text='残り n 枚のとき，0 点から「残り n 枚」の欄の時間だけ伸ばす（装填枚数分を書く．残りが多いほど小さく）．'
+                  '位置が分からないとき（起動直後・手でシリンダを動かしたあと）は先に 0 点まで縮める．\n'
+                  'ただし投げた直後は 1 枚分（残り n 枚と n + 1 枚の差）だけ伸ばす（十字キーで 1 枚目の高さを合わせて B で投げたときも，'
+                  '2 枚目の高さになる）．装填枚数は入れる枚数と同じにする．自動運転にも保存した値が効く．',
                   foreground='#555', wraplength=760, justify='left').pack(anchor='w', pady=(4, 0))
 
         steps = ttk.Frame(f)
@@ -882,6 +891,10 @@ class App:
         for key in HW_KEYS:
             if key in v:
                 self._hw_var(key).set(str(v[key]))
+        heights = v.get(HW_HEIGHTS, [])
+        if isinstance(heights, list):
+            for i, var in enumerate(self.height_vars):
+                var.set(str(heights[i]) if i < len(heights) else '')
         for key, tx in self.step_text.items():
             tx.delete('1.0', 'end')
             tx.insert('1.0', '\n'.join(v.get(key, [])))
@@ -903,8 +916,19 @@ class App:
                 raise ValueError(f'{key} が数字ではない: {text!r}') from None
         if not 1 <= out['cushions_per_load'] <= CUSHION_MAX:
             raise ValueError(f'装填枚数は 1〜{CUSHION_MAX} 枚にする（今は {out["cushions_per_load"]}）')
-        if out['cushion_top_ms'] - out['cushion_step_ms'] * (out['cushions_per_load'] - 1) < 0:
-            raise ValueError(f'{out["cushions_per_load"]} 枚は入らない（残り 1 枚の高さ − 1 枚分 × (枚数 − 1) が負）')
+        heights = []
+        for n, var in enumerate(self.height_vars, 1):
+            text = var.get().strip()
+            if not text:
+                break  # 空の欄から先は使わない
+            try:
+                heights.append(int(float(text)))
+            except ValueError:
+                raise ValueError(f'残り {n} 枚の高さが数字ではない: {text!r}') from None
+        bad = CushionStack(per_load=out['cushions_per_load'], heights_ms=heights).check()
+        if bad:
+            raise ValueError(bad)
+        out[HW_HEIGHTS] = heights
         out['sign_l'], out['sign_r'] = int(self.cfg['sign_l']), int(self.cfg['sign_r'])
         names = {k: out[k] for k in ('servo_hold_us', 'servo_fire_us')}
         for key, tx in self.step_text.items():
@@ -966,7 +990,7 @@ class App:
             messagebox.showerror('値が読めない', str(e))
             return
         st = self.stack
-        st.per_load, st.top_ms, st.step_ms = (values[k] for k in HW_CUSHION)
+        st.per_load, st.heights_ms = values['cushions_per_load'], values[HW_HEIGHTS]
         st.home_lines, st.eject_lines = values['reload_steps'], values['eject_steps']
         st.count = min(st.count, st.per_load)
         saved = read_hw_yaml()

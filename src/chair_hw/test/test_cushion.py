@@ -5,7 +5,7 @@ EJECT = ['servo fire', 'wait 0.5', 'servo hold', 'wait 0.5']
 
 
 def stack(**kw):
-    return CushionStack(per_load=2, top_ms=4800, step_ms=1400, home_lines=HOME, eject_lines=EJECT, **kw)
+    return CushionStack(per_load=2, heights_ms=[4800, 3400, 2000], home_lines=HOME, eject_lines=EJECT, **kw)
 
 
 def ext(lines):
@@ -51,7 +51,7 @@ def test_three_cushions_fit_and_check():
     assert s.check() == ''
     lines, pos, n, ready = s.plan(('reload', 'arm', 'eject', 'arm', 'eject', 'arm', 'eject', 'arm'))
     assert ext(lines) == ['cyl extend 2000', 'cyl extend 1400', 'cyl extend 1400'] and n == 0 and pos == 4800
-    s.per_load = 5
+    s.per_load = 4  # 3 枚分しか書いていない
     assert s.check() != ''
 
 
@@ -74,7 +74,26 @@ def test_arm_with_unknown_position_but_not_after_fire_homes():
 
 def test_handover_armed_then_eject_fires_first():
     """GUI で押し上げた状態を引き継げば，射出はすぐ投げる（0 点に縮めない）"""
-    st = CushionStack(per_load=2, top_ms=4800, step_ms=1400, home_lines=['HOME'], eject_lines=['FIRE'])
+    st = CushionStack(per_load=2, heights_ms=[4800, 3400], home_lines=['HOME'], eject_lines=['FIRE'])
     st.pos_ms, st.ready = 3400, True
     lines, pos, n, ready = st.plan(('eject', 'arm'))
     assert lines[0] == 'FIRE' and 'HOME' not in lines and pos == 4800 and n == 1 and ready
+
+
+def test_heights_per_count_can_be_uneven():
+    """枚数ごとに決めた高さを使う（間隔が揃っていなくてよい）"""
+    s = CushionStack(per_load=4, heights_ms=[4800, 3400, 2100, 700], home_lines=HOME, eject_lines=EJECT)
+    assert s.check() == ''
+    lines, pos, n, ready = s.plan(('reload', 'arm', 'eject', 'arm', 'eject', 'arm', 'eject', 'arm'))
+    assert ext(lines) == ['cyl extend 700', 'cyl extend 1400', 'cyl extend 1300', 'cyl extend 1400'] and pos == 4800
+
+
+def test_after_manual_fire_raises_by_difference_of_heights():
+    s = CushionStack(per_load=3, heights_ms=[4800, 3500, 2000], home_lines=HOME, eject_lines=EJECT)
+    lines, pos, n, ready = s.plan(('eject', 'arm'))  # 残り 3 → 2 枚．位置は分からない
+    assert ext(lines) == ['cyl extend 1500'] and n == 2 and ready
+
+
+def test_heights_must_decrease():
+    assert CushionStack(per_load=2, heights_ms=[3400, 4800]).check() != ''
+    assert CushionStack(per_load=2, heights_ms=[4800, -1]).check() != ''

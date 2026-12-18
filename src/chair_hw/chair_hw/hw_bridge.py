@@ -35,7 +35,7 @@ from std_msgs.msg import Int8, String
 from std_srvs.srv import Trigger
 
 from . import eject_seq
-from .cushion import CushionStack
+from .cushion import DEFAULT_HEIGHTS_MS, CushionStack
 from .kinematics import DriveParams, max_speed_mps, twist_to_mv
 from .mcu_link import Link, find_ports
 
@@ -66,8 +66,8 @@ class HwBridge(Node):
         lines = {k: list(d(f'{k}_steps', v).value) for k, v in (('eject', DEFAULT_EJECT), ('reload', DEFAULT_RELOAD))}
         self.steps = {k: self._parse(f'{k}_steps', v, names) for k, v in lines.items()}  # 読めるか確かめる
         d('arm_steps', ['']).value  # GUI 用（hw_bridge は使わない．押し上げは cushion.py が組み立てる）
-        self.stack = CushionStack(per_load=d('cushions_per_load', 2).value, top_ms=d('cushion_top_ms', 4800).value,
-                                  step_ms=d('cushion_step_ms', 1400).value,
+        self.stack = CushionStack(per_load=d('cushions_per_load', 2).value,
+                                  heights_ms=list(d('cushion_heights_ms', DEFAULT_HEIGHTS_MS).value),
                                   home_lines=lines['reload'], eject_lines=lines['eject'])
         bad = self.stack.check()
         if bad:
