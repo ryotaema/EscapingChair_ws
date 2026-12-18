@@ -34,6 +34,7 @@ class JoyConfig:
     button_reset: int = 5         # PS（L1 と一緒に）：非常停止のあとの復帰
     button_taunt: int = 14        # 十字キー 右：しゃべる（画像を見て煽る．いつでも．-1 で使わない）
     button_taunt_fixed: int = 13  # 十字キー 左：しゃべる（決まったセリフ．画像を見ない）
+    button_voice_shift: int = -1  # 押しながら十字キーで手で出すセリフ（joy.yaml で R1 = 10．button_turbo と同じ番号にしない．-1 で使わない）
 
 
 # ボタン → (呼ぶサービス, L1 が要るか, MANUAL のときだけか)
@@ -49,6 +50,9 @@ ACTIONS = {
 
 # しゃべるボタン → voice/taunt の kind（TauntEvent．4 = 逃げ切った（画像を見て煽る），0 = 時々（決まったセリフ））
 TAUNTS = {'taunt': 4, 'taunt_fixed': 0}
+# R1（button_voice_shift）を押しながら十字キー → kind（5 あいさつ，6 お別れ，7 お礼，8 自己紹介）．
+# このときシリンダは動かさない（十字キー上下と同じボタンなので）
+SHIFT_TAUNTS = {'cyl_up': 5, 'cyl_down': 6, 'taunt': 7, 'taunt_fixed': 8}
 
 
 @dataclass
@@ -93,7 +97,8 @@ class JoyMapper:
             ang_max = c.turbo_angular_rps if turbo else c.max_angular_rps
             out.linear = c.sign_linear * lin_max * _shape(_get(axes, c.axis_linear, 0.0), c.deadzone)
             out.angular = c.sign_angular * ang_max * _shape(_get(axes, c.axis_angular, 0.0), c.deadzone)
-        if manual:
+        shift = bool(_get(buttons, c.button_voice_shift))
+        if manual and not shift:
             up, down = _get(buttons, c.button_cyl_up), _get(buttons, c.button_cyl_down)
             out.cyl = 1 if up and not down else -1 if down and not up else 0
         services, refused = [], []
@@ -108,7 +113,7 @@ class JoyMapper:
             else:
                 services.append(srv)
         out.services, out.refused = tuple(services), tuple(refused)
-        out.taunts = tuple(kind for name, kind in TAUNTS.items()
+        out.taunts = tuple(kind for name, kind in (SHIFT_TAUNTS if shift else TAUNTS).items()
                            if _get(buttons, getattr(c, f'button_{name}')) and not _get(self.prev, getattr(c, f'button_{name}')))
         self.prev = list(buttons)
         return out

@@ -5,6 +5,8 @@
 # （例文の特徴をまねて，見えていない特徴を言いやすい．比べ方は tools/voice_eval/README.md）．
 #   escaped     逃げ切った          failed_sit  座れずに尻もち      robot_lost  座られてしまった
 #   feint       フェイントを見破った  periodic    待っている間に時々
+#   手で出すもの（GUI のボタンか，コントローラの R1 / RB を押しながら十字キー）：
+#   greet       あいさつ（上）    bye    お別れ（下）    thanks  お礼（右）    intro   自己紹介（左）
 voice:
   ros__parameters:
     ollama_url: http://localhost:11434
@@ -106,12 +108,20 @@ voice:
       robot_lost: ""
       feint: ""
       periodic: ""
+      greet: ""
+      bye: ""
+      thanks: ""
+      intro: ""
     vlm_prompt:                # vlm_mode: line のときだけ使う
       escaped: 人間が座ろうとしたが，椅子は逃げ切った．画像の人物をよく観察し，目立つ特徴を使って煽って．
       failed_sit: 人間が座ろうとしたが，椅子が逃げたので尻もちをついた．画像の人物をよく観察し，目立つ特徴を使って煽って．
       robot_lost: ""
       feint: ""
       periodic: ""
+      greet: ""
+      bye: ""
+      thanks: ""
+      intro: ""
     templates:                 # {f} に「青いジャケット」などが入る
       escaped: ["おい{f}！俺より動きおっせぇな！", "そこの{f}！ざーんねん，座れませーん！", "おい{f}！椅子相手に負けてんじゃん！",
                 "そこの{f}！もう諦めたらぁ？", "{f}！座れてねぇじゃん！"]
@@ -130,3 +140,8 @@ voice:
       robot_lost: [くそっ，座られた……, 重い！どいてくれよぉ！]
       feint: [バレバレなんだよ！, 引っかかるわけねぇだろ！]
       periodic: [座れるもんなら座ってみな！, 俺に座ろうなんて百年早いぞ！]
+      # 手で出すもの（R1 / RB を押しながら十字キー）．好きに書き換え・足してよい（候補が複数なら毎回どれか 1 つ）
+      greet: [こんにちは〜！, やあやあ，こんにちは〜！, いらっしゃ〜い！]   # 上
+      bye: [またね〜！, ばいば〜い！]                                       # 下
+      thanks: [ありがとう〜！]                                              # 右
+      intro: [俺は逃げる椅子だ！座れるもんなら座ってみな！]                 # 左

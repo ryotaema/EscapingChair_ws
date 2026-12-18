@@ -5,6 +5,7 @@
   十字キー上 / 下      押している間シリンダを伸ばす / 縮める
   B / ○                射出（サーボで投げてリンクを戻す）
   十字キー右 / 左      しゃべる（画像を見て煽る / 決まったセリフ．音声タブか自動運転でしゃべる設定のとき）
+  RB / R1 ＋十字キー   上 あいさつ / 下 お別れ / 右 お礼 / 左 自己紹介（同上．押している間シリンダは動かない）
 pygame が無いとき・コントローラがつながっていないときは何もしない（GUI はそのまま使える）．
 """
 import os
@@ -19,6 +20,9 @@ except ImportError:  # pygame が無い
     pygame = None
 
 DEADZONE = 0.1
+# 十字キー（上，下，右，左）→ しゃべる kind（-1 = しゃべらない）．joy_map.py の TAUNTS・SHIFT_TAUNTS と同じ
+SAY = (-1, -1, 4, 0)
+SHIFT_SAY = (5, 6, 7, 8)   # RB を押しながら：あいさつ，お別れ，お礼，自己紹介
 RESCAN_S = 1.0   # つながっていないとき，これごとに探し直す
 
 
@@ -30,7 +34,7 @@ class PadState:
     turbo: bool = False      # LT
     cyl: int = 0             # +1 伸ばす，-1 縮める
     fire: bool = False       # B を押した瞬間
-    say: int = -1            # しゃべるボタンを押した瞬間の kind（4 = 画像を見て煽る，0 = 決まったセリフ，-1 = なし）
+    say: int = -1            # しゃべるボタンを押した瞬間の kind（4 = 画像を見て煽る，0 = 決まったセリフ，5〜8 = 手で出すセリフ，-1 = なし）
 
 
 def shape(v, deadzone=DEADZONE):
@@ -59,7 +63,7 @@ class Pad:
         self.name = ''
         self.next_scan = 0.0
         self.prev_fire = False
-        self.prev_say = (False, False)
+        self.prev_dpad = (False, False, False, False)
         if self.ok:
             try:
                 sdl_ctl.init()
@@ -83,7 +87,7 @@ class Pad:
                 self.ctl = sdl_ctl.Controller(i)
                 self.name = sdl_ctl.name_forindex(i) or f'#{i}'
                 self.prev_fire = True  # つないだ瞬間に押されていても射出しない
-                self.prev_say = (True, True)
+                self.prev_dpad = (True, True, True, True)
                 return
 
     def poll(self) -> PadState:
@@ -107,14 +111,18 @@ class Pad:
                          angular=-ax(pygame.CONTROLLER_AXIS_RIGHTX),   # SDL は右が ＋
                          turbo=ax(pygame.CONTROLLER_AXIS_TRIGGERLEFT) > 0.5,
                          fire=fire and not self.prev_fire)
-            up, down = b(pygame.CONTROLLER_BUTTON_DPAD_UP), b(pygame.CONTROLLER_BUTTON_DPAD_DOWN)
-            s.cyl = 1 if up and not down else -1 if down and not up else 0
-            say = (bool(b(pygame.CONTROLLER_BUTTON_DPAD_RIGHT)), bool(b(pygame.CONTROLLER_BUTTON_DPAD_LEFT)))
-            if say[0] and not self.prev_say[0]:
-                s.say = 4
-            elif say[1] and not self.prev_say[1]:
-                s.say = 0
-            self.prev_say = say
+            dpad = tuple(bool(b(k)) for k in (pygame.CONTROLLER_BUTTON_DPAD_UP, pygame.CONTROLLER_BUTTON_DPAD_DOWN,
+                                              pygame.CONTROLLER_BUTTON_DPAD_RIGHT, pygame.CONTROLLER_BUTTON_DPAD_LEFT))
+            shift = bool(b(pygame.CONTROLLER_BUTTON_RIGHTSHOULDER))
+            up, down = dpad[0], dpad[1]
+            if not shift:  # RB を押している間，十字キーはしゃべるだけ
+                s.cyl = 1 if up and not down else -1 if down and not up else 0
+            kinds = SHIFT_SAY if shift else SAY
+            for pressed, was, kind in zip(dpad, self.prev_dpad, kinds):
+                if pressed and not was and kind >= 0:
+                    s.say = kind
+                    break
+            self.prev_dpad = dpad
             self.prev_fire = fire
             return s
         except pygame.error:

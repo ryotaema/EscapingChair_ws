@@ -34,3 +34,5 @@ joy_teleop:
     button_reset: 5           # PS / ロゴのボタン（L1 と一緒に）：非常停止のあとの復帰
     button_taunt: 14          # 十字キー 右：しゃべる（画像を見て煽る．いつでも．voice:=true のとき）
     button_taunt_fixed: 13    # 十字キー 左：しゃべる（決まったセリフ）
+    button_voice_shift: 10    # R1 / RB を押しながら十字キー：上 あいさつ，下 お別れ，右 お礼，左 自己紹介（voice.yaml の lines．いつでも．
+                              # 押している間シリンダは動かない）．button_turbo と同じ番号にしない

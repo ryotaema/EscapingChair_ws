@@ -12,7 +12,7 @@
   - 自動テスト: 通信・非常停止・通信断・各モーター・サーボ・シリンダを順に試し，bench_results/ に記録する
   - 自動運転: robot.launch.py を起動して AUTO を始める・止める（裏方は auto_run.py）
   - カメラ: カメラと認識だけを起動し（走らない），距離・腰の高さと座る兆候の条件を見る（裏方は cam_check.py）
-  - 音声: voice_node を起動し，ボタンやコントローラ（十字キー右 / 左）でしゃべらせる（裏方は voice_check.py）
+  - 音声: voice_node を起動し，ボタンやコントローラ（十字キー右 / 左，RB＋十字キーで手で出すセリフ）でしゃべらせる（裏方は voice_check.py）
   - STATUS を CSV に記録（加減速の時間を測って sim に入れる用）
 全停止は Esc かスペース，または左下の赤いボタン．ウィンドウを閉じたときも出力を全部止める．
 Pico は CMD_DRIVE が 200 ms 来ないと止まるので，この GUI が裏で 50 Hz の指令を送り続けている．
@@ -55,7 +55,8 @@ BAG_DIR = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'bags'))  # カ�
 POSTURES = ['不明', '立つ', 'しゃがむ', '座る', '床に座る']   # PersonState.POSTURE_*
 INTENTS = ['-', '近づく', 'SIT_SIGN']                        # PersonState.INTENT_*
 FACINGS = {'?': '不明', 'FRONT': '正面', 'BACK': '後ろ', 'SIDE': '横'}  # chair_perception の classify.FACING_NAMES
-VOICE_KINDS = (('逃げ切った（画像を見て煽る）', 4), ('尻もち（画像を見て煽る）', 2), ('座られた', 3), ('フェイント', 1), ('時々', 0))
+VOICE_KINDS = (('逃げ切った（画像を見て煽る）', 4), ('尻もち（画像を見て煽る）', 2), ('座られた', 3), ('フェイント', 1), ('時々', 0),
+               ('あいさつ', 5), ('お別れ', 6), ('お礼', 7), ('自己紹介', 8))
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
 HW_CUSHION = ['cushions_per_load']
 HW_HEIGHTS = 'cushion_heights_ms'   # 残り 1 枚, 2 枚, … の高さ（枚数ごとの欄．HW_KEYS とは別に読み書きする）
@@ -733,7 +734,7 @@ class App:
         self.pad_label.pack(side='left')
         ttk.Label(pf, text='  LB＋左スティック上下 前後，右スティック左右 旋回（ふつうは「速さ」，LT を引くと「指令の上限」まで）．'
                   '十字キー上下 シリンダ，B 射出（今の高さのまま投げ，次の 1 枚分だけ押し上げる）．'
-                  '十字キー右 / 左 しゃべる（「音声」タブで起動しているとき）',
+                  '十字キー右 / 左 しゃべる，RB＋十字キー 上 あいさつ・下 お別れ・右 お礼・左 自己紹介（「音声」タブで起動しているとき）',
                   foreground='#555', wraplength=560, justify='left').pack(side='left')
 
         jog = ttk.LabelFrame(f, text='押している間だけ動く（矢印キーでも可）', padding=8)
@@ -1113,7 +1114,7 @@ class App:
         self.auto_btn.pack(side='left', padx=8)
         ttk.Label(f, text='起動すると Pico との接続を ROS に渡す（まだ走らないが，サーボは装填の位置に動く）．AUTO を押すと自動で動き出す．\n'
                   '全停止（Esc / Space / 赤いボタン）で ROS ごと終わる．キーはこの画面が手前のときだけ効くので，非常停止ボタンを手元に置く．\n'
-                  '「しゃべる」: 逃げ切った・尻もちなどで煽る（Ollama と VOICEVOX を先に起動）．「音声」タブのボタンとコントローラの十字キー右 / 左でもしゃべる．',
+                  '「しゃべる」: 逃げ切った・尻もちなどで煽る（Ollama と VOICEVOX を先に起動）．「音声」タブのボタンとコントローラの十字キー右 / 左・RB＋十字キー（あいさつなど）でもしゃべる．',
                   foreground='#555').pack(anchor='w', pady=(4, 6))
         self.auto_label = tk.Label(f, text='停止中', font=self.big, bg=OFF_COLOR, pady=6)
         self.auto_label.pack(fill='x')
@@ -1195,7 +1196,7 @@ class App:
         ttk.Button(top, text='サーバを確かめる', command=lambda: self.voice and self.voice.send('check'), takefocus=0).pack(side='left')
         ttk.Label(f, text='voice_node だけを起動してしゃべらせる（椅子は走らない．Pico につながっていなくてよい）．Ollama と VOICEVOX を先に起動しておく．\n'
                   '画像を見て煽るのは「逃げ切った」と「尻もち」．カメラを起動しないと画像がないので，決まったセリフになる．\n'
-                  '自動運転中は，下のボタンとコントローラ（十字キー右 = 画像を見て煽る，左 = 決まったセリフ）が自動運転の voice_node に届く'
+                  '自動運転中は，下のボタンとコントローラ（十字キー右 = 画像を見て煽る，左 = 決まったセリフ，RB＋十字キー = あいさつなど）が自動運転の voice_node に届く'
                   '（自動運転タブで「しゃべる」に印を付けて起動したとき）．\n'
                   'セリフ・型・声は src/chair_bringup/config/voice.yaml（変えたら colcon build してから起動し直す）．',
                   foreground='#555', justify='left').pack(anchor='w', pady=(4, 6))

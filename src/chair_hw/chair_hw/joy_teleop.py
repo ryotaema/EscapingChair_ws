@@ -4,7 +4,7 @@
   シリンダ      manual/cyl（Int8：+1 伸ばす，-1 縮める）→ hw_bridge
   射出など      ejector/fire・arm・reload，behavior/auto・manual・reset・reload を呼ぶ．
                 射出できたら behavior/ejected も呼ぶ（射出済みにして，座布団を入れるまで逃げないようにする）
-  しゃべる      voice/taunt（TauntEvent）→ voice_node．十字キー右で画像を見て煽る，左で決まったセリフ（いつでも）
+  しゃべる      voice/taunt（TauntEvent）→ voice_node．十字キー右で画像を見て煽る，左で決まったセリフ，R1＋十字キーで手で出すセリフ（いつでも）
 
 L1 を押している間だけ走る（L2 / LT で最高速）．射出（サーボだけ）・十字キーのシリンダは behavior が MANUAL のときだけ（L1 は要らない）．
 コントローラの入力が joy_timeout_s 来なくなったら（線が抜けた，電池切れ）止める．
@@ -53,7 +53,7 @@ class JoyTeleop(Node):
         self.create_timer(0.05, self._tick)
         self.get_logger().info('LB を押しながら左スティック（前後）と右スティック（旋回）で走る．LT で最高速．'
                                'MANUAL のとき：B 射出（サーボ），十字キー上下 シリンダ，LB＋Y 押し上げ，LB＋A 座布団を入れられるように，'
-                               'X 座布団を入れた．BACK MANUAL，LB＋START AUTO，LB＋ロゴ 復帰．十字キー右 しゃべる（画像），左 しゃべる（決まったセリフ）')
+                               'X 座布団を入れた．BACK MANUAL，LB＋START AUTO，LB＋ロゴ 復帰．十字キー右 しゃべる（画像），左 しゃべる（決まったセリフ），R1＋十字キー 上 あいさつ・下 お別れ・右 お礼・左 自己紹介')
 
     def _on_joy(self, msg: Joy):
         self.joy_t = time.monotonic()
