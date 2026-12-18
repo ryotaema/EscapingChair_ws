@@ -53,6 +53,9 @@ class _RosActuators:
 class BehaviorNode(Node):
     def __init__(self):
         super().__init__("behavior")
+        # WSL の /mnt/c では rclpy の初回ログで呼び出し元の探索に数秒かかる．
+        # 安全信号の購読・制御タイマー開始前に済ませ，AUTO 移行中の停止を防ぐ．
+        self.get_logger().info("行動制御を初期化中")
         params = self._declare_params()
         self.behavior = ChairBehavior(params, _RosActuators(self))
 

@@ -19,6 +19,12 @@ fi
 if [[ -d .venv/chair-perception ]]; then
     export PYTHONPATH="$PWD/.venv/chair-perception:$PYTHONPATH"
 fi
+# GPU 版を優先する．CPU 版と共有する numpy・rtmlib は従来の環境から読む．
+gpu_dir="$HOME/.local/share/escaping-chair/gpu-1.23.2"
+if [[ ${CHAIR_GPU:-1} != 0 && -e /usr/lib/wsl/lib/libcuda.so.1 &&
+      -f "$gpu_dir/onnxruntime/capi/libonnxruntime_providers_cuda.so" ]]; then
+    export PYTHONPATH="$gpu_dir:$PYTHONPATH"
+fi
 if [[ $1 != verify ]]; then
     source /opt/ros/humble/setup.bash
     source install/local_setup.bash

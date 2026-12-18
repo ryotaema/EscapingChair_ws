@@ -43,6 +43,7 @@ def _auto_device() -> str:
 class PoseEstimator:
     def __init__(self, model: str = "rtmo_s", device: str = "cuda", score_thr: float = 0.3,
                  model_path: str = ""):
+        auto_model = model == "auto"
         if device == "auto":
             device = _auto_device()
         if model == "auto":  # CPU では rtmo_s だと約 9 fps しか出ない
@@ -57,6 +58,15 @@ class PoseEstimator:
             from rtmlib import RTMO
             self._rtmo = RTMO(model_path or MODELS[model], model_input_size=_INPUT_SIZE.get(model, (640, 640)),
                               backend="onnxruntime", device=device, score_thr=score_thr)
+            # CUDA が初期化できないと ORT は CPU だけでセッションを作ることがある．
+            if device.startswith("cuda") and "CUDAExecutionProvider" not in self._rtmo.session.get_providers():
+                import warnings
+                warnings.warn("CUDA が初期化できないため CPU で姿勢推定します", RuntimeWarning)
+                self.device = "cpu"
+                if auto_model and not model_path:
+                    self.model = "rtmo_t"
+                    self._rtmo = RTMO(MODELS[self.model], model_input_size=_INPUT_SIZE[self.model],
+                                      backend="onnxruntime", device="cpu", score_thr=score_thr)
             self._det = None
         elif model in _TOPDOWN:
             from rtmlib import YOLOX, RTMPose
