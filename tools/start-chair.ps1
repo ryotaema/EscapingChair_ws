@@ -5,10 +5,16 @@ param(
     [switch]$NoJoy,
     [switch]$TestJoy,
     [switch]$Voice,
+    [switch]$TestVoice,
     [string]$Distro = 'Ubuntu-22.04'
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
+if ($TestVoice) {
+    & wsl.exe -d $Distro --cd $root --exec bash tools/start-chair.sh test-voice
+    exit $LASTEXITCODE
+}
+if ($Voice) { Write-Host 'Voice ON' } elseif (!$TestJoy) { Write-Host 'Voice OFF (use Start-Chair.cmd -Voice to enable)' }
 $usb = (Get-Command usbipd.exe).Source
 $devices = [ordered]@{ Pico = '2E8A:000A'; Innomaker = '0C45:6366' }
 if ($TestJoy) { $devices.Clear(); $Joy = $true }

@@ -27,6 +27,19 @@ def main():
     ollama = p.get('ollama_url', 'http://localhost:11434').rstrip('/')
     voicevox = p.get('voicevox_url', 'http://localhost:50021').rstrip('/')
     model = p.get('model', 'qwen2.5vl:3b')
+    from chair_voice.clients import Player, Voicevox, find_player
+    cmd = find_player(p.get('player', ''))
+    print(f'音声出力 {cmd[0]}')
+    if '--test-voice' in sys.argv:
+        player = Player(cmd)
+        try:
+            player.start(Voicevox(voicevox).synth('音声の確認です。'))
+            error = player.wait()
+            if error:
+                sys.exit(error)
+        finally:
+            player.stop()
+        return
     ng = []
     try:
         ver = json.loads(get(ollama + '/api/version')).get('version', '?')
@@ -40,9 +53,8 @@ def main():
         print(f'VOICEVOX {get(voicevox + "/version").strip().strip(chr(34))}（{voicevox}）')
     except Exception as e:  # noqa: BLE001
         ng.append(f'VOICEVOX に届かない（{voicevox}）: {e}．VOICEVOX のアプリを開いているか，WSL がミラーモードか')
-    player = p.get('player') or next((c for c in ('paplay', 'aplay') if shutil.which(c)), '')
-    if not player or not shutil.which(player.split()[0]):
-        ng.append('音を鳴らすコマンドがない（sudo apt install pulseaudio-utils）')
+    if not shutil.which(cmd[0]):
+        ng.append(f'再生コマンドが見つからない {cmd[0]}')
     if shutil.which('wslinfo'):
         mode = subprocess.run(['wslinfo', '--networking-mode'], capture_output=True, text=True).stdout.strip()
         if mode and mode != 'mirrored' and 'localhost' in ollama + voicevox:

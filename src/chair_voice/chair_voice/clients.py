@@ -117,10 +117,22 @@ class Voicevox:
 
         return wav
 
+# WSLg の paplay が音声の途中で正常終了する場合があるため，
+# Windows ランチャーでは WAV を標準入力から Windows に渡す．
+_WINDOWS_PLAYER = [
+    'powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
+    "$ErrorActionPreference='Stop'; $m=New-Object IO.MemoryStream; "
+    "[Console]::OpenStandardInput().CopyTo($m); $m.Position=0; "
+    "$p=New-Object System.Media.SoundPlayer; $p.Stream=$m; $p.PlaySync()",
+]
+
+
 def find_player(cmd: str = '') -> list:
     """WAV を鳴らすコマンド．指定がなければ paplay（PulseAudio・PipeWire・WSLg），なければ aplay"""
     if cmd:
         return cmd.split()
+    if os.getenv('CHAIR_WINDOWS_AUDIO') == '1' and shutil.which('powershell.exe'):
+        return _WINDOWS_PLAYER.copy()
     for c in (['paplay'], ['aplay', '-q']):
         if shutil.which(c[0]):
             return c
@@ -137,6 +149,13 @@ class Player:
 
     def start(self, wav: bytes):
         self.wait()
+        if self.cmd == _WINDOWS_PLAYER:
+            with tempfile.TemporaryFile() as audio:
+                audio.write(wav)
+                audio.seek(0)
+                self.proc = subprocess.Popen(self.cmd, stdin=audio, stdout=subprocess.DEVNULL,
+                                             stderr=subprocess.PIPE)
+            return
         fd, self.path = tempfile.mkstemp(suffix='.wav', prefix='chair_voice_')
         with os.fdopen(fd, 'wb') as f:
             f.write(wav)

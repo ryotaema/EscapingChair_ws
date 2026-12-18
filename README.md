@@ -63,7 +63,7 @@ ros2 service call /behavior/auto std_srvs/srv/Trigger   # 端末3: AUTO 開始
 
 ### Windows から WSL 2 で起動する
 
-Windows 側で `Start-Chair.cmd` をダブルクリックする。既定は Ubuntu-22.04、usbipd-win 5.3、ビルド済みのワークスペースを想定。初回は未共有の機器ごとに Windows の管理者確認が出る。共有設定は終了後も残る。転送中は Windows のカメラアプリなどからは利用できない。
+Windows 側で `Start-Chair.cmd` をダブルクリックすると音声なしで起動する。音声を使う場合は PowerShell から `.\Start-Chair.cmd -Voice` で起動する。既定は Ubuntu-22.04、usbipd-win 5.3、ビルド済みのワークスペースを想定。初回は未共有の機器ごとに Windows の管理者確認が出る。共有設定は終了後も残る。転送中は Windows のカメラアプリなどからは利用できない。
 
 Pico（2e8a:000a）と前カメラ（0c45:6366）を USB ID で探す。Logitech F310 は背面を X にして起動前に接続すると自動で有効になる。接続済みなら再接続を省き、同じ ID が複数ある場合は中止する。WSL でデバイスへのアクセスを確認後、MANUAL で起動する。初回のモデル取得にはネット接続が必要。終了は Ctrl+C。抜き差し後は再実行する。
 
@@ -75,7 +75,8 @@ Windows PowerShell からは以下のオプションも使える。
 .\Start-Chair.cmd -Joy           # F310（046d:c21d）必須。未接続なら中止
 .\Start-Chair.cmd -TestJoy       # 実機制御なしで F310 の入力だけを表示。終了は Ctrl+C
 .\Start-Chair.cmd -NoJoy         # F310 を使わずに起動
-.\Start-Chair.cmd -Voice         # しゃべる（voice:=true）．起動前に Ollama・モデル・VOICEVOX・paplay を確かめる
+.\Start-Chair.cmd -Voice         # しゃべる（voice:=true）．起動前に Ollama・モデル・VOICEVOX・再生コマンドを確かめる
+.\Start-Chair.cmd -TestVoice     # 実機を動かさず「音声の確認です」と再生する（既定は Windows 出力）
 usbipd list
 usbipd detach --busid 3-4       # Windows に戻す例。現時点の BUSID に置き換える
 ```
