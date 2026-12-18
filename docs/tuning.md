@@ -77,7 +77,7 @@ python3 host/chair_gui.py --connect
 
 | 設定（hardware.yaml） | 値 | 意味 |
 |---|---|---|
-| `cushions_per_load` | 2 | 入れるときの枚数（3 枚まで．GUI の「装填枚数」）．`robot.launch.py cushions:=3` でも変えられる．behavior にも同じ値が渡り，残りが 0 になったら入れ直すまで逃げない |
+| `cushions_per_load` | 4 | 入れるときの枚数（4 枚まで．GUI の「装填枚数」）．`robot.launch.py cushions:=3` でも変えられる．behavior にも同じ値が渡り，残りが 0 になったら入れ直すまで逃げない |
 | `cushion_top_ms` | 4800 | 残り 1 枚のときの高さ（12/11 に測った） |
 | `cushion_step_ms` | 1400 | 1 枚分（2 枚のとき 3400 ms から） |
 

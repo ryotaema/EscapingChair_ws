@@ -58,7 +58,7 @@ FACINGS = {'?': '不明', 'FRONT': '正面', 'BACK': '後ろ', 'SIDE': '横'}  #
 VOICE_KINDS = (('逃げ切った（画像を見て煽る）', 4), ('尻もち（画像を見て煽る）', 2), ('座られた', 3), ('フェイント', 1), ('時々', 0))
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
 HW_CUSHION = ['cushions_per_load', 'cushion_top_ms', 'cushion_step_ms']
-CUSHION_MAX = 3
+CUSHION_MAX = 4
 HW_KEYS = ['servo_hold_us', 'servo_fire_us', 'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m',
            'pulley_ratio', 'gear_ratio', 'max_mv'] + HW_CUSHION
 HW_FLOAT = {'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m', 'pulley_ratio', 'gear_ratio'}
