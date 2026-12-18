@@ -15,7 +15,8 @@ import re
 from dataclasses import dataclass, field
 
 KINDS = {0: 'periodic', 1: 'feint', 2: 'failed_sit', 3: 'robot_lost', 4: 'escaped',
-         5: 'greet', 6: 'bye', 7: 'thanks', 8: 'intro'}  # 5〜8 は手で出す（R1 / RB を押しながら十字キー）
+         5: 'greet', 6: 'bye', 7: 'thanks', 8: 'intro',   # 5〜8 は手で出す（R1 / RB を押しながら十字キー）
+         9: 'button', 10: 'button_fixed'}                 # 9・10 は十字キー右・左（自動運転のセリフとは別）
 KIND_ROBOT_LOST = 3
 
 NO_PERSON = '人物なし'

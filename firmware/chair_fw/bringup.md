@@ -170,8 +170,8 @@ ros2 topic echo /joy                                     # 押したボタン・
 | L1＋OPTIONS / LB＋START | AUTO を始める | |
 | SHARE / BACK | MANUAL に戻す（いつでも） | |
 | L1＋PS / LB＋ロゴ | 非常停止のあとの復帰（`behavior/reset`） | |
-| 十字キー右 | しゃべる（画像を見て煽る．「逃げ切った」と同じ） | いつでも．`voice:=true` のとき |
-| 十字キー左 | しゃべる（決まったセリフ．画像を見ない） | いつでも．`voice:=true` のとき |
+| 十字キー右 | しゃべる（画像を見て煽る．`voice.yaml` の `button`） | いつでも．`voice:=true` のとき |
+| 十字キー左 | しゃべる（決まったセリフ．`voice.yaml` の `button_fixed`） | いつでも．`voice:=true` のとき |
 | R1 / RB を押しながら十字キー | 上 あいさつ / 下 お別れ / 右 お礼 / 左 自己紹介（`voice.yaml` の `lines.greet` / `bye` / `thanks` / `intro`）．押している間シリンダは動かない | いつでも．`voice:=true` のとき |
 
 - ○ / B と十字キー上下は L1 / LB なしで効く（MANUAL のときだけ）．十字キー右 / 左・R1 / RB（しゃべる）は AUTO 中でも効く．GUI（chair_gui.py）でも同じボタンでしゃべる．射出の前に，十字キー上で座布団を投げる高さまで押し上げておく．

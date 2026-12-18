@@ -32,8 +32,8 @@ class JoyConfig:
     button_auto: int = 6          # OPTIONS（L1 と一緒に）：AUTO
     button_manual: int = 4        # SHARE：MANUAL（いつでも．止めたいとき）
     button_reset: int = 5         # PS（L1 と一緒に）：非常停止のあとの復帰
-    button_taunt: int = 14        # 十字キー 右：しゃべる（画像を見て煽る．いつでも．-1 で使わない）
-    button_taunt_fixed: int = 13  # 十字キー 左：しゃべる（決まったセリフ．画像を見ない）
+    button_taunt: int = 14        # 十字キー 右：しゃべる（voice.yaml の button．画像を見て煽る．いつでも．-1 で使わない）
+    button_taunt_fixed: int = 13  # 十字キー 左：しゃべる（voice.yaml の button_fixed．決まったセリフ）
     button_voice_shift: int = -1  # 押しながら十字キーで手で出すセリフ（joy.yaml で R1 = 10．button_turbo と同じ番号にしない．-1 で使わない）
 
 
@@ -48,8 +48,8 @@ ACTIONS = {
     'reset': ('behavior/reset', True, False),
 }
 
-# しゃべるボタン → voice/taunt の kind（TauntEvent．4 = 逃げ切った（画像を見て煽る），0 = 時々（決まったセリフ））
-TAUNTS = {'taunt': 4, 'taunt_fixed': 0}
+# しゃべるボタン → voice/taunt の kind（TauntEvent．9 = KIND_BUTTON（画像を見て煽る），10 = KIND_BUTTON_FIXED（決まったセリフ））
+TAUNTS = {'taunt': 9, 'taunt_fixed': 10}
 # R1（button_voice_shift）を押しながら十字キー → kind（5 あいさつ，6 お別れ，7 お礼，8 自己紹介）．
 # このときシリンダは動かさない（十字キー上下と同じボタンなので）
 SHIFT_TAUNTS = {'cyl_up': 5, 'cyl_down': 6, 'taunt': 7, 'taunt_fixed': 8}

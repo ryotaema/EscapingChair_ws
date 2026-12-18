@@ -9,6 +9,8 @@ uint8 KIND_GREET=5        # あいさつ（R1＋上）
 uint8 KIND_BYE=6          # お別れ（R1＋下）
 uint8 KIND_THANKS=7       # お礼（R1＋右）
 uint8 KIND_INTRO=8        # 自己紹介（R1＋左）
+uint8 KIND_BUTTON=9       # ボタン：画像を見て煽る（十字キー右）
+uint8 KIND_BUTTON_FIXED=10 # ボタン：決まったセリフ（十字キー左）
 
 std_msgs/Header header
 uint8 kind

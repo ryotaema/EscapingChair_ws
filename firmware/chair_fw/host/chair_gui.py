@@ -56,7 +56,7 @@ BAG_DIR = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'bags'))  # カ�
 POSTURES = ['不明', '立つ', 'しゃがむ', '座る', '床に座る']   # PersonState.POSTURE_*
 INTENTS = ['-', '近づく', 'SIT_SIGN']                        # PersonState.INTENT_*
 FACINGS = {'?': '不明', 'FRONT': '正面', 'BACK': '後ろ', 'SIDE': '横'}  # chair_perception の classify.FACING_NAMES
-VOICE_KINDS = (('逃げ切った（画像を見て煽る）', 4), ('尻もち（画像を見て煽る）', 2), ('座られた', 3), ('フェイント', 1), ('時々', 0),
+VOICE_KINDS = (('ボタン用（画像を見て煽る）', 9), ('ボタン用（決まったセリフ）', 10), ('逃げ切った（画像を見て煽る）', 4), ('尻もち（画像を見て煽る）', 2), ('座られた', 3), ('フェイント', 1), ('時々', 0),
                ('あいさつ', 5), ('お別れ', 6), ('お礼', 7), ('自己紹介', 8))
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
 HW_CUSHION = ['cushions_per_load']

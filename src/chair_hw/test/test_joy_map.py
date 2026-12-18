@@ -86,9 +86,9 @@ def test_short_messages_do_not_crash():
 
 def test_taunt_buttons_work_any_time_once():
     m = JoyMapper(JoyConfig())
-    assert m.update(axes(), buttons(14), 'WATCH').taunts == (4,)  # L1 も MANUAL も要らない
+    assert m.update(axes(), buttons(14), 'WATCH').taunts == (9,)  # L1 も MANUAL も要らない
     assert m.update(axes(), buttons(14), 'WATCH').taunts == ()    # 押しっぱなしでは 1 回だけ
-    assert m.update(axes(), buttons(13), 'MANUAL').taunts == (0,)
+    assert m.update(axes(), buttons(13), 'MANUAL').taunts == (10,)
     assert m.update(axes(), buttons(), 'MANUAL').taunts == ()
 
 
