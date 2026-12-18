@@ -9,6 +9,7 @@ import threading
 import cv2
 import numpy as np
 import requests
+from . import character_voice
 
 
 def decode_jpeg(jpeg: bytes):
@@ -65,35 +66,56 @@ class Ollama:
         r.raise_for_status()
         return r.json().get('response', '')
 
-
 class Voicevox:
-    def __init__(self, url, speaker=3, speed=1.1, pitch=0.05, intonation=1.5, timeout_s=15.0):
+    def __init__(self, url, speaker=3, speed=1.1, pitch=0.05,
+                 intonation=1.5, timeout_s=15.0):
         self.url = url.rstrip('/')
-        self.speaker = speaker
-        self.scales = {'speedScale': speed, 'pitchScale': pitch, 'intonationScale': intonation}
+        self.speaker = character_voice.SPEAKER
+        self.scales = {
+            'speedScale': character_voice.SPEED,
+            'pitchScale': character_voice.PITCH,
+            'intonationScale': character_voice.INTONATION
+        }
         self.timeout_s = timeout_s
         self.cache = {}
         self.lock = threading.Lock()
 
     def synth(self, text: str) -> bytes:
-        """セリフ → WAV．同じセリフは覚えておく（決まったセリフはすぐ言える）"""
+        """セリフ → WAV → キャラクターボイス加工"""
+
         with self.lock:
             if text in self.cache:
                 return self.cache[text]
-        q = requests.post(f'{self.url}/audio_query', params={'text': text, 'speaker': self.speaker},
-                          timeout=self.timeout_s)
+
+        q = requests.post(
+            f'{self.url}/audio_query',
+            params={'text': text, 'speaker': self.speaker},
+            timeout=self.timeout_s
+        )
         q.raise_for_status()
+
         query = q.json()
-        query.update(self.scales)
-        r = requests.post(f'{self.url}/synthesis', params={'speaker': self.speaker}, json=query,
-                          timeout=self.timeout_s)
+
+        # 独自の音声設定を適用
+        query = character_voice.adjust_query(query)
+
+        r = requests.post(
+            f'{self.url}/synthesis',
+            params={'speaker': self.speaker},
+            json=query,
+            timeout=self.timeout_s
+        )
         r.raise_for_status()
+
+        # 合成した音声を加工
+        wav = character_voice.process_voice(r.content)
+
         with self.lock:
             if len(self.cache) > 200:
                 self.cache.clear()
-            self.cache[text] = r.content
-        return r.content
+            self.cache[text] = wav
 
+        return wav
 
 def find_player(cmd: str = '') -> list:
     """WAV を鳴らすコマンド．指定がなければ paplay（PulseAudio・PipeWire・WSLg），なければ aplay"""
