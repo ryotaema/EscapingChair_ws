@@ -41,6 +41,7 @@ class Link(threading.Thread):
         self.logs = []
         self.running = True
         self.error = None            # 通信が切れたときの理由（USB を抜いたなど）
+        self.drive_trace = None  # hw_bridge の記録用 deque．通信中はファイルに書かない
         self.on_status = None        # STATUS を受けるたびに呼ぶ（記録用．通信のスレッドから呼ばれる）
         self._stamps = collections.deque(maxlen=100)
 
@@ -51,9 +52,12 @@ class Link(threading.Thread):
                 now = time.monotonic()
                 with self.lock:
                     if self.heartbeat and now >= next_drive:
-                        if self.drive_deadline is not None and now > self.drive_deadline:
+                        expired = self.drive_deadline is not None and now > self.drive_deadline
+                        if expired:
                             self.l = self.r = 0  # 呼ぶ側から指令が来なくなった
                         self.mcu.drive(self.l, self.r, self.brake)
+                        if self.drive_trace is not None:
+                            self.drive_trace.append((time.monotonic(), 'tx_mv', self.l, self.r, expired))
                         next_drive = now + 0.02
                     if self.heartbeat and now >= next_shoot:
                         self.mcu.shoot(self.shoot_mode)

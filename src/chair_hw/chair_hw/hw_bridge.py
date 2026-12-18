@@ -20,12 +20,15 @@
 
 USB が抜けたら 1 秒ごとにつなぎ直す．値（車輪径・符号・サーボの位置・手順）は chair_bringup/config/hardware.yaml．
 """
+from collections import deque
 import json
+from pathlib import Path
+import sys
 import os
 import time
 
 import rclpy
-from chair_interfaces.msg import SafetyStatus
+from chair_interfaces.msg import RobotState, SafetyStatus
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from std_msgs.msg import Int8, String
@@ -71,6 +74,7 @@ class HwBridge(Node):
             self.get_logger().error(f'座布団の設定がおかしい: {bad}')
         self.seq_after = (None, self.stack.count, False)  # 手順がうまく終わったときの (シリンダの位置, 残りの枚数, 押し上げ済み)
 
+        self.drive_trace = deque(maxlen=100000)
         self.link = None
         self.next_connect = 0.0
         self.connected_once = False
@@ -89,6 +93,9 @@ class HwBridge(Node):
         self.safety_pub = self.create_publisher(SafetyStatus, 'safety/status', 10)
         self.status_pub = self.create_publisher(String, 'hw/status', 10)
         self.create_subscription(Twist, 'cmd_vel', self._on_cmd, 10)
+        # 比較用の受信記録のみ．手動指令を直接モーターに送らない．
+        self.create_subscription(Twist, 'manual/cmd_vel', self._trace_manual, 10)
+        self.create_subscription(RobotState, 'behavior/state', self._trace_state, 10)
         self.create_subscription(Int8, 'manual/cyl', lambda m: setattr(self, 'jog', (m.data, time.monotonic())), 10)
         self.create_service(Trigger, 'ejector/eject', lambda q, r: self._start_seq(self._eject_parts(), r))
         self.create_service(Trigger, 'ejector/fire', lambda q, r: self._start_seq(self._fire_parts(), r))
@@ -122,6 +129,8 @@ class HwBridge(Node):
         except OSError as e:
             self.get_logger().error(f'{port} を開けない: {e}', throttle_duration_sec=10.0)
             return
+        self.link.drive_trace = self.drive_trace
+        self.link.on_status = self._trace_status
         self.link.start()
         info = self.link.get_info(0.5)
         self.get_logger().info(f'Pico とつながった: {port} {info or "（INFO の応答なし）"}')
@@ -161,6 +170,16 @@ class HwBridge(Node):
     def _on_cmd(self, msg: Twist):
         self.cmd = (msg.linear.x, msg.angular.z)
         self.cmd_t = time.monotonic()
+        self.drive_trace.append((self.cmd_t, 'cmd_vel', *self.cmd))
+
+    def _trace_manual(self, msg):
+        self.drive_trace.append((time.monotonic(), 'manual', msg.linear.x, msg.angular.z))
+
+    def _trace_state(self, msg):
+        self.drive_trace.append((time.monotonic(), 'state', msg.state, msg.cushions))
+
+    def _trace_status(self, stamp, status):
+        self.drive_trace.append((stamp, 'status', status))
 
     def _status(self):
         return self.link.fresh_status() if self.link else None
@@ -249,6 +268,7 @@ class HwBridge(Node):
             self.get_logger().warn(f'指令 v={v:.2f} w={w:.2f} が上限 {self.drive.max_mv} mV を超えるので縮めた')
         self.mv = (l, r)
         self.link.drive(l, r, hold_s=0.2)  # このノードが固まったら 0.2 秒で 0 にする
+        self.drive_trace.append((now, 'target_mv', l, r, now - self.cmd_t > self.cmd_timeout_s))
         self._jog_cyl(now)
 
         s = self.link.fresh_status()
@@ -289,6 +309,21 @@ class HwBridge(Node):
             d.update(s)
         self.status_pub.publish(String(data=json.dumps(d)))
 
+    def _save_drive_trace(self):
+        if not self.drive_trace:
+            return
+        # 停止処理が終わった後にだけ保存．各行は単調時計（秒），種類，値の順．
+        folder = Path(os.getenv('ROS_LOG_DIR') or Path(os.getenv('ROS_HOME') or '~/.ros') / 'log').expanduser()
+        path = folder / f'drive_{os.getpid()}_{time.time_ns()}.jsonl'
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            with path.open('x') as f:
+                for row in self.drive_trace.copy():
+                    f.write(json.dumps(row, separators=(',', ':')) + '\n')
+            print(f'走行記録: {path}', flush=True)
+        except (OSError, TypeError, ValueError) as exc:
+            print(f'走行記録の保存失敗: {exc}', file=sys.stderr)
+
     def close(self):
         if self.link:
             try:
@@ -306,5 +341,6 @@ def main(args=None):
         pass
     finally:
         node.close()  # 出力を全部止めてから閉じる
+        node._save_drive_trace()
         node.destroy_node()
         rclpy.try_shutdown()
