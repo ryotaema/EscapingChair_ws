@@ -118,6 +118,36 @@ def test_next_approach_discards_old_answer(node):
     assert node.capture.best is None
 
 
+def test_startup_then_auto_again(node, monkeypatch):
+    node.startup_line = 'おはよう！'
+    node.startup_pending = True
+    node.pending = None
+    node.event_max_age_s = 3
+    node.voicevox = Mock()
+    node.planner.plan.return_value = Plan('ready', fallback='自動運転開始')
+    for index in range(3):
+        if index:
+            node._on_taunt(voice.TauntEvent(kind=voice.KIND_READY))
+        monkeypatch.setattr(voice.rclpy, 'ok', Mock(side_effect=[True, False]))
+        node._worker()
+        assert not node.startup_pending
+    assert [c.args[0] for c in node._say.call_args_list] == ['起動したよ！', '自動運転開始', '自動運転開始']
+    node.ollama.generate.assert_not_called()
+
+
+def test_auto_interrupts_startup_but_not_robot_lost(node):
+    node.busy = True
+    node.active_kind = None
+    node.pending = None
+    node._on_taunt(voice.TauntEvent(kind=voice.KIND_READY))
+    node.player.interrupt.assert_called_once()
+    node._on_taunt(voice.TauntEvent(kind=0))
+    assert node.pending[0] == voice.KIND_READY
+    node._on_taunt(voice.TauntEvent(kind=voice.KIND_ROBOT_LOST))
+    node._on_taunt(voice.TauntEvent(kind=voice.KIND_READY))
+    assert node.pending[0] == voice.KIND_ROBOT_LOST
+
+
 def test_warming_uses_fixed_line_without_waiting(node):
     node.reloading = True
     node._snapshot = Mock(return_value=object())

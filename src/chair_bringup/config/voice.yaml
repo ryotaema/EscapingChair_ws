@@ -11,6 +11,7 @@
 #   button      画像を見て煽る（右）    button_fixed  決まったセリフ（左）
 voice:
   ros__parameters:
+    startup_line: "おはよう！"  # robot.launch.py の起動時に1回。空なら無音
     ollama_kinds: [button, escaped]   # Ollama（GPU）で画像を見る種類．escaped は逃げ始めた瞬間に聞き始め（early_think_s），尻もちも同じ答えを使い回す．
                                       # 起動時にモデルが GPU に全部載っていなければ，自動運転では使わない（ボタンだけ）
     early_think_s: 3.0         # 逃げ始めからこの秒数で締め切る（逃げる 2 秒＋確認の間．認識の結果で動かない間に終える）．間に合わなければ服の色の一言
@@ -155,7 +156,7 @@ voice:
       failed_sit: ["おい{f}！{h}持ったまま尻もちかよ！"]
       button: ["おい{f}！{h}持ったまま座れると思うなよ！"]
     lines:
-      ready: [準備できたよ！かかってこい！]   # AUTO に入ったとき（GUI の「AUTO 開始」なら，座布団を押し上げ終わってから）
+      ready: [自動運転、スタート！かかってこい！]   # 押し上げ後、実際に AUTO に入ったとき
       escaped: [ざーんねん，座れませーん！, 椅子相手に負けてんじゃん！, もう諦めたらぁ？]
       failed_sit: [おっと，床に座っちゃったねぇ！, 尻もちおつかれさまでーす！]
       robot_lost: [くそっ，座られた……, 重い！どいてくれよぉ！]

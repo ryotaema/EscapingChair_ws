@@ -20,6 +20,7 @@ KINDS = {0: 'periodic', 1: 'feint', 2: 'failed_sit', 3: 'robot_lost', 4: 'escape
          9: 'button', 10: 'button_fixed',                 # 9・10 は十字キー右・左（自動運転のセリフとは別）
          11: 'ready'}                                     # 準備ができて AUTO に入った
 KIND_ROBOT_LOST = 3
+KIND_READY = 11
 
 NO_PERSON = '人物なし'
 _QUOTES = '「」『』"\'“”（）()'

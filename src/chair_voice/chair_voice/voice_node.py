@@ -33,7 +33,8 @@ from std_msgs.msg import String
 from .capture import Capture
 from .shirt import COLORS, shirt_color
 from .clients import Ollama, Player, Voicevox, decode_jpeg, find_player, prepare_image
-from .core import (KIND_ROBOT_LOST, KINDS, Plan, Planner, Snapshot, SnapshotKeeper, VoiceConfig, choose_feature, clean_line,
+from .core import (KIND_READY, KIND_ROBOT_LOST, KINDS, Plan, Planner, Snapshot, SnapshotKeeper, VoiceConfig,
+                   choose_feature, clean_line,
                    crop_box, head_from_english, held_from_english, is_broken, look_score, normalize_top, parse_words)
 
 SNAPSHOT_KINDS = ('escaped', 'failed_sit')    # 逃げ始めたときの画像を使う種類（ボタンは今の画像）
@@ -95,6 +96,9 @@ class VoiceNode(Node):
         self.player = Player(find_player(p('player', '').value))
 
         self.lock = threading.Condition()
+        self.startup_line = p('startup_line', '起動したよ！').value
+        self.startup_pending = p('announce_startup', False).value and bool(self.startup_line)
+        self.active_kind = None
         self.pending = None      # (kind, 受け取った時刻, 接近番号)
         self.busy = False
         self.cancel = False
@@ -139,7 +143,7 @@ class VoiceNode(Node):
     # ---- 起動時の準備 ----
     def _prepare(self):
         cfg = self.planner.cfg
-        fixed = list(dict.fromkeys([s for s in cfg.first_line.values() if s] +
+        fixed = list(dict.fromkeys(cfg.lines.get('ready', []) + [s for s in cfg.first_line.values() if s] +
                                    [s for v in cfg.lines.values() for s in v if s]))
         t = time.monotonic()
         try:
@@ -368,7 +372,11 @@ class VoiceNode(Node):
     def _on_taunt(self, msg: TauntEvent):
         name = KINDS.get(msg.kind, f'不明 {msg.kind}')
         with self.lock:
-            if self.busy and msg.kind != KIND_ROBOT_LOST:
+            # AUTO 開始は通常の発話より優先し、着席の合図はさらに優先する。
+            if self.pending and self.pending[0] in (KIND_READY, KIND_ROBOT_LOST) and msg.kind != KIND_ROBOT_LOST:
+                return
+            if self.busy and msg.kind != KIND_ROBOT_LOST and (
+                    msg.kind != KIND_READY or self.active_kind == KIND_ROBOT_LOST):
                 self.get_logger().info(f'合図 {name}: しゃべっている途中なので言わない')
                 return
             if self.busy:
@@ -383,12 +391,19 @@ class VoiceNode(Node):
     def _worker(self):
         while rclpy.ok():
             with self.lock:
-                while self.pending is None:
+                while not self.startup_pending and self.pending is None:
                     self.lock.wait()
-                kind, t, cycle = self.pending
+                kind, t, cycle = self.pending or (None, time.monotonic(), self.cycle)
+                self.startup_pending = False
+                self.active_kind = kind
                 self.pending, self.busy, self.cancel = None, True, False
             try:
-                if time.monotonic() - t <= self.event_max_age_s:
+                if kind is None:
+                    if not self.voicevox.load(self.startup_line):
+                        self.voicevox.save(self.startup_line)
+                    self._say(self.startup_line, cycle)
+                    self._report(self.player.wait())
+                elif time.monotonic() - t <= self.event_max_age_s:
                     self._speak(kind, t, cycle)
             except Exception as e:  # noqa: BLE001
                 self.get_logger().error(f'しゃべれなかった: {e}')
@@ -396,6 +411,7 @@ class VoiceNode(Node):
                 self.player.stop()
                 with self.lock:
                     self.busy = False
+                    self.active_kind = None
 
     # ---- しゃべる ----
     def _say(self, text, cycle):

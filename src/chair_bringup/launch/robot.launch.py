@@ -75,7 +75,8 @@ def _setup(context):
         ]
     if cfg["voice"].lower() == "true":
         actions.append(Node(package="chair_voice", executable="voice_node", name="voice",
-                            parameters=[cfg["voice_config"] or os.path.join(share, "config", "voice.yaml")],
+                            parameters=[cfg["voice_config"] or os.path.join(share, "config", "voice.yaml"),
+                                        {"announce_startup": True}],
                             output="screen"))
     mode = cfg["perception"]
     if mode == "camera":
