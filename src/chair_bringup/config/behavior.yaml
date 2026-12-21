@@ -5,7 +5,7 @@ behavior:
     wary_distance_m: 1.2
     sit_sign_on_frames: 8         # 約 0.5 秒（15 fps）．12/11 の記録で，近くで振り返った人の短い誤検出（最長 5 フレーム）を逃げないように
     wary_timeout_s: 5.0
-    escape_linear_mps: -0.31
+    escape_linear_mps: -0.69      # 最高速（hardware.yaml から約 0.694 m/s，4700 mV）．これより大きくしない：戻る距離を指令の速さ×時間で数えているので，実際より遠くへ逃げたと思って戻りすぎる
     escape_duration_s: 2.0
     return_speed_mps: 0.08
     eject_delay_s: 0.0
