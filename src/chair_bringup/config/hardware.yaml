@@ -25,7 +25,7 @@ hw_bridge:
     # 座布団は何枚か重ねて入れ，投げるたびに 1 枚分ずつ押し上げる（hw_bridge の cushion.py）．
     # シリンダの位置は「0 点（一番下まで縮めた）から速さ 100% で伸ばした時間」．12/11 に測った: 1 枚のとき 4800 ms，2 枚のとき 3400 ms
     cushions_per_load: 4      # 座布団を入れるときの枚数（4 枚まで．robot.launch.py の cushions:=N で変えられる．behavior にも同じ値が渡る）
-    cushion_heights_ms: [4800, 3400, 2400, 1100]  # 残り 1 枚, 2 枚, … のとき，0 点から伸ばす時間（一番上の座布団が投げる高さに来る）．装填枚数分を書く．chair_gui.py の「設定・射出」タブで変えられる
+    cushion_heights_ms: [4800, 3700, 2600, 1500]  # 残り 1 枚, 2 枚, … のとき，0 点から伸ばす時間（一番上の座布団が投げる高さに来る）．装填枚数分を書く．chair_gui.py の「設定・射出」タブで変えられる
     # 射出：押し上げ済みなら eject_steps だけ，そうでなければ残りの枚数に合わせて押し上げてから eject_steps
     arm_steps: ["cyl extend 4800", "wait_cyl 5.8"]   # GUI の「① 押し上げきる」用（0 点から 1 枚分）．hw_bridge は使わない（枚数から組み立てる）
     eject_steps: ["servo fire", "wait 0.5", "servo hold", "wait 0.5"]   # 投げてリンクを戻す
