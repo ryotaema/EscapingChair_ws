@@ -1,10 +1,13 @@
 # 音声の画像認識を変更前後で比較する
 
-実機用の [voice.yaml](../src/chair_bringup/config/voice.yaml) で
+実機用の [voice.yaml](../src/chair_bringup/config/voice.yaml) の既定では、後退後に肩と腰の間の色を CPU で調べる。
+ログは `escaped Ollama=0 回` になる。判定が曖昧な場合や音声が未準備の場合は定型文を使う。
+
+以下は Ollama の2方式を比較するときの手順。まず `escape_color_template: ""` にしてから
 `once_per_escape` を切り替え、毎回 PowerShell から `.\Start-Chair.cmd -Voice` で起動し直す。
 起動ログの `once_per_escape=True` が新方式。単体の `voice.launch.py` は状態入力がないため旧方式を使う。
 
-| 比較項目 | 旧方式（false） | 新方式（true、既定） |
+| 比較項目 | 旧方式（false） | 1回方式（true） |
 |---|---|---|
 | 音声ノードの画像購読 | 常時 | 接近時と手動の画像発話時 |
 | 自動発話で使う画像 | 後退開始前の保存画像、なければ最新画像 | 撮影時刻が骨格と一致する同一人物の最大5候補から1枚 |

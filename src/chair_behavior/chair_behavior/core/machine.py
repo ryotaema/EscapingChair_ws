@@ -10,6 +10,7 @@
        ├─ WARY     警戒（逃げる準備。射出はしない）
        ├─ ESCAPE   逃走＋射出（中身は BT）
        ├─ OBSERVE  座れたかの確認
+       ├─ LOW_HOLD 低姿勢だが座面上か不明（動かない）
        ├─ OCCUPIED 座られている（動かない）
        ├─ COOLDOWN 煽り後のクールダウン
        └─ RETURN   逃げた分だけ前進して元の位置に戻る（人が近づけば WARY へ）
@@ -107,6 +108,7 @@ def build_states() -> list[State[ChairContext]]:
         S("WARY", "AUTO"),
         EscapeState("ESCAPE", "AUTO"),
         S("OBSERVE", "AUTO"),
+        S("LOW_HOLD", "AUTO"),
         S("OCCUPIED", "AUTO"),
         S("COOLDOWN", "AUTO"),
         ReturnState("RETURN", "AUTO"),
@@ -133,6 +135,10 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
     def vacant(c: ChairContext) -> bool:
         return "seated" not in c.events
 
+    def seat_transitions(source):
+        return [T(source, "OCCUPIED", event="seat_confirmed", name="sit_success"),
+                T(source, "LOW_HOLD", event="seated", name="low_posture")]
+
     return [
         # ---- 全状態共通（親に書くと子孫すべてに効く。上ほど優先） ----
         T("ROOT", "EMERGENCY", event="estop", name="estop"),
@@ -145,12 +151,12 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
         T("SEARCH", "WATCH", event="person_detected", name="found"),
         T("SEARCH", "RETURN", after=p.return_wait_s, guard=can_return, name="return"),
         T("WATCH", "SEARCH", event="person_lost", name="lost"),
-        T("WATCH", "OCCUPIED", event="seated", name="sit_success"),  # 気づかないうちに座られた
+        *seat_transitions("WATCH"),
         # WARY を待たずに逃げる（追いかけてきた人は WATCH に入って watch_min_s たつ前に座ることがある）
         T("WATCH", "ESCAPE", event="sit_sign", guard=lambda c: can_escape(c) and "near" in c.events, name="sit_sign"),
         T("WATCH", "WARY", event="near", after=p.watch_min_s, name="approach"),
         T("WATCH", "RETURN", after=p.return_wait_s, guard=can_return, name="return"),
-        T("WARY", "OCCUPIED", event="seated", name="sit_success"),
+        *seat_transitions("WARY"),
         T("WARY", "ESCAPE", event="sit_sign", guard=can_escape, name="sit_sign"),
         T("WARY", "WATCH", event="sit_sign", name="no_cushion"),  # 未装填なら逃げずに座らせる
         T("WARY", "WATCH", event="far", name="feint"),
@@ -158,13 +164,15 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
         T("ESCAPE", "OBSERVE", event="escape_done", name="escaped"),
         T("ESCAPE", "COOLDOWN", event="escape_failed", name="escape_failed"),
         T("OBSERVE", "COOLDOWN", event="on_floor", name="sit_failed"),
-        T("OBSERVE", "OCCUPIED", event="seated", name="sit_success"),
+        *seat_transitions("OBSERVE"),
         T("OBSERVE", "COOLDOWN", after=p.observe_timeout_s, name="observe_timeout"),
+        T("LOW_HOLD", "OCCUPIED", event="seat_confirmed", name="sit_success"),
+        T("LOW_HOLD", "COOLDOWN", after=p.occupied_clear_s, guard=vacant, name="low_cleared"),
         T("OCCUPIED", "COOLDOWN", after=p.occupied_clear_s, guard=vacant, name="vacated"),
         T("COOLDOWN", "RETURN", after=p.cooldown_s, guard=can_return, name="return"),
         T("COOLDOWN", "WATCH", after=p.cooldown_s, guard=detected, name="cooldown_done"),
         T("COOLDOWN", "SEARCH", after=p.cooldown_s, name="cooldown_done"),
-        T("RETURN", "OCCUPIED", event="seated", name="sit_success"),
+        *seat_transitions("RETURN"),
         T("RETURN", "WARY", event="near", name="return_abort"),
         T("RETURN", "WATCH", event="return_done", guard=detected, name="returned"),
         T("RETURN", "SEARCH", event="return_done", name="returned"),

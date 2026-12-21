@@ -1114,6 +1114,7 @@ class App:
         self.auto_btn = ttk.Button(top, text='1. 起動', command=self.auto_toggle, takefocus=0)
         self.auto_btn.pack(side='left', padx=8)
         ttk.Label(f, text='起動すると Pico との接続を ROS に渡す（まだ走らないが，サーボは装填の位置に動く）．AUTO を押すと自動で動き出す．\n'
+                  'スティック中立で LB＋START → MANUAL 表示後にもう一度 LB＋START で AUTO 開始．BACK で MANUAL に戻す．\n'
                   '全停止（Esc / Space / 赤いボタン）で ROS ごと終わる．キーはこの画面が手前のときだけ効くので，非常停止ボタンを手元に置く．\n'
                   '「しゃべる」: 逃げ切った・尻もちなどで煽る（Ollama と VOICEVOX を先に起動）．「音声」タブのボタンとコントローラの十字キー右 / 左・RB＋十字キー（あいさつなど）でもしゃべる．',
                   foreground='#555').pack(anchor='w', pady=(4, 6))
@@ -1824,7 +1825,7 @@ class App:
         t.see('end')
         t.configure(state='disabled')
 
-    def _tick_auto(self, now):
+    def _tick_auto(self, now, ps):
         a = self.auto
         a.send('ping')
         alive = a.alive
@@ -1858,12 +1859,27 @@ class App:
         else:
             text, color = st['state'], '#90caf9'
         self.auto_label.configure(text=text, bg=color)
-        cushion = 'なし（入れ直すまで逃げない）' if st['ejected'] else f"残り {st.get('cushions', '?')} 枚"
+        cushion = ''
+        if st:
+            cushion = 'なし（入れ直すまで逃げない）' if st['ejected'] else f"残り {st.get('cushions', '?')} 枚"
         self.auto_sub.configure(text=f"{st['t']:.1f} 秒　直近の遷移: {st['last'] or '-'}　座布団: {cushion}"
                                 + (f"　押し上げ: {'済み' if s.get('armed') else 'まだ'}" if s else '')
                                 + (f"　【射出機構が動作中: {s['sequence']}】" if s and s.get('sequence') else '')
                                 + ('' if s else '　【Pico と通信していない】') if st else '')
         run = bool(st) and not a.stop_t
+        ready = (run and 'MANUAL' in parts and s and 'DRIVE_POWER' in s['state']
+                 and 'ESTOP' not in s['state'] and 'WAIT_ZERO' not in s['state'] and not s.get('alarm'))
+        if ps.manual and not a.stop_t:
+            self.auto_cmd('manual')
+        elif ps.auto:
+            if ready and not s.get('sequence') and not self.auto_pending:
+                self.auto_pending_t = now
+                self.auto_cmd('auto')
+            else:
+                self.logline('LB＋START: AUTO 開始できません．MANUAL 表示・Pico の状態・押し上げを確認してください')
+        if self.auto_pending and not ready:
+            self.auto_pending = None
+            self.logline('状態が変わったため押し上げ後の AUTO 開始を取り消しました')
         if self.auto_pending and s and not s.get('sequence') and now - getattr(self, 'auto_pending_t', 0) > 1.0:
             if s.get('armed'):
                 self.auto.send(self.auto_pending)
@@ -2105,21 +2121,24 @@ class App:
             self._tick_voice(now)
         if self.auto or not link:
             self.ramp = [0.0, 0.0]  # GUI から走らせていない間は 0（あとで古い値から動き出さない）
+        ps = self.pad.poll()
         if self.auto:
-            self._pad_say(self.pad.poll())  # 自動運転中のコントローラは，しゃべるボタンだけ
-            self._tick_auto(now)
+            self._pad_say(ps)
+            self._tick_auto(now, ps)
             self._draw_graph()
             return
+        if not ps.deadman:
+            self.pad_block = False
+        if ps.auto and not self.pad_block and not (self.test_gen or self.seq or self.jog):
+            self.auto_toggle()
+            return  # Pico を ROS に渡した後は古い link を使わない
         if not link:
             if self.voice:
-                self._pad_say(self.pad.poll())
+                self._pad_say(ps)
             return
 
         # コントローラ
-        ps = self.pad.poll()
         self._pad_say(ps)
-        if not ps.deadman:
-            self.pad_block = False
         lim = int(self.cfg['limit_mv'])
         pad_lr = (0, 0)
         if not self.pad_block:

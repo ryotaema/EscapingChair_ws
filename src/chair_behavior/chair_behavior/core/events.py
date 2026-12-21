@@ -47,8 +47,9 @@ class EventDetector:
         self._near = Debouncer(p.near_on_frames, p.near_off_frames)
         self._sit_sign = Debouncer(p.sit_sign_on_frames, p.sit_sign_off_frames)
         self._seated = Debouncer(p.seated_on_frames)
+        self._seat_confirmed = Debouncer(p.seated_on_frames)
         self._on_floor = Debouncer(p.on_floor_on_frames)
-        self._all = (self._detected, self._near, self._sit_sign, self._seated, self._on_floor)
+        self._all = (self._detected, self._near, self._sit_sign, self._seated, self._seat_confirmed, self._on_floor)
         self._last_stamp: Optional[float] = None
         self._last_distance = math.nan  # 最後に見えたときの距離
         self.vanished_near = False
@@ -84,7 +85,11 @@ class EventDetector:
                     self.vanished_near = True
             self._near.update(seen and person.distance_m < limit)  # NaN は常に False
             self._sit_sign.update(seen and person.intent == Intent.SIT_SIGN)
-            self._seated.update(seen and person.posture == Posture.SITTING)
+            # 距離が不確かな低姿勢も停止対象。着席の確定だけに距離を使う。
+            low = seen and person.posture == Posture.SITTING
+            self._seated.update(low)
+            limit_m = p.seat_confirm_distance_m
+            self._seat_confirmed.update(low and (limit_m <= 0 or 0 < person.distance_m <= limit_m))
             self._on_floor.update(seen and person.posture == Posture.ON_FLOOR)
 
         events.add("person_detected" if self._detected.state else "person_lost")
@@ -93,6 +98,8 @@ class EventDetector:
             events.add("sit_sign")
         if self._seated.state:
             events.add("seated")
+        if self._seat_confirmed.state:
+            events.add("seat_confirmed")
         if self._on_floor.state:
             events.add("on_floor")
         if self.vanished_near:

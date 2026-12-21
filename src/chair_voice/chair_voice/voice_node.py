@@ -7,7 +7,8 @@
   出力   音（paplay か aplay），voice/said（String．言ったセリフ）
 
 種類ごとに言うことは voice.yaml で決める（core.py の説明）．逃げ切ったとき（escaped）は
-「あー危なかったぁ！」を先に鳴らしながら，画像を Ollama（Qwen2.5-VL）に見せて，その人に合わせた煽りを作る．
+実機の既定では骨格と画像から CPU で服の色を読み，作り置きの一言を鳴らす．
+escape_color_template が空のときは先に一言鳴らしながら Ollama に問い合わせる．
 画像は，逃げ始めたとき（behavior/state が ESCAPE になったとき）に，それまでの数秒から特徴がよく見える 1 枚を選んで
 とっておき，逃げ終わってから見せる（逃げる処理と重ならないように．逃げ終わった後は人が遠いか，写っていない）．
 think_timeout_s までに特徴が取れなければ，決まったセリフにする．
@@ -30,6 +31,7 @@ from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 
 from .capture import Capture
+from .shirt import COLORS, shirt_color
 from .clients import Ollama, Player, Voicevox, decode_jpeg, find_player, prepare_image
 from .core import (KIND_ROBOT_LOST, KINDS, Planner, Snapshot, SnapshotKeeper, VoiceConfig, choose_feature, clean_line,
                    crop_box, head_from_english, held_from_english, is_broken, look_score, normalize_top, parse_words)
@@ -101,6 +103,7 @@ class VoiceNode(Node):
         self.said_pub = self.create_publisher(String, 'voice/said', 10)
         self.create_subscription(TauntEvent, 'voice/taunt', self._on_taunt, 10)
         self.once = p('once_per_escape', False).value
+        self.color_template = p('escape_color_template', '').value if self.once and self.vlm_mode == 'feature' else ''
         self.single_prompt = text('single_prompt')
         self.cycle = 0
         self.capture = None
@@ -135,6 +138,17 @@ class VoiceNode(Node):
                 self.voicevox.save(s)
             self.get_logger().info(f'決まったセリフ {len(fixed)} 個の音声を用意した（新しく作ったのは {len(todo)} 個．'
                                    f'{time.monotonic() - t:.1f} 秒）')
+            if self.use_vlm and self.color_template:
+                for color in COLORS:
+                    line = self.color_template.replace('{f}', color)
+                    if self.voicevox.load(line):
+                        continue
+                    while self.state != 'MANUAL' and rclpy.ok():
+                        time.sleep(.2)
+                    if not rclpy.ok():
+                        return
+                    self.voicevox.save(line)
+                self.get_logger().info('服の色ごとの音声を用意した')
         except Exception as e:  # noqa: BLE001
             self.get_logger().error(f'VOICEVOX につながらない（{self.voicevox.url}）: {e}')
 
@@ -311,10 +325,33 @@ class VoiceNode(Node):
         if err:
             self.get_logger().error(f'音を鳴らせない: {err}')
 
+    def _color_line(self, snapshot):
+        if not snapshot:
+            return ''
+        image, dets = snapshot
+        try:
+            color = shirt_color(decode_jpeg(image[0]), dets[0])
+            if color:
+                line = self.color_template.replace('{f}', color)
+                if self.voicevox.load(line):
+                    return line
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().warn(f'服の色を取得できません: {e}')
+        return ''
+
     def _speak(self, kind, t0, cycle):
         plan = self.planner.plan(kind)
         snapshot = self._snapshot(plan.kind, cycle) if self.once and self.use_vlm else None
         if self.once and cycle != self.cycle:
+            return
+        if self.color_template and plan.kind == 'escaped' and self.use_vlm:
+            text = self._color_line(snapshot)
+            self.get_logger().info(f'escaped Ollama=0 回（{"服の色" if text else "定型セリフ"}）')
+            text = text or plan.fallback or plan.first_line
+            if text and not self.cancel and cycle == self.cycle:
+                self._say(text, cycle)
+                self._report(self.player.wait())
+            self.get_logger().info(f'escaped: 合図から言い終わるまで {time.monotonic() - t0:.1f} 秒')
             return
         if plan.first_line:
             self._say(plan.first_line, cycle)

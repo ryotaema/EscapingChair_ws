@@ -104,6 +104,28 @@ def test_full_cycle_sit_failed():
     assert abs(h.bh.ctx.offset_m) < 0.02
 
 
+@pytest.mark.parametrize("distance", [0.79, 0.93, math.nan])
+def test_uncertain_seat_keeps_stopped(monkeypatch, distance):
+    monkeypatch.setitem(PRESETS, "low", dict(detected=True, distance_m=distance, posture=Posture.SITTING))
+    h = Harness(seat_confirm_distance_m=0.7)
+    h.command("auto")
+    assert h.run(2.0, "low") == "LOW_HOLD"
+    assert TauntKind.ROBOT_LOST not in h.act.taunts
+    assert h.act.ejects == 0 and all(cmd == (0., 0.) for cmd in h.cmds)
+    assert h.run(0.2, "seated") == "LOW_HOLD"
+    assert h.run(0.5, "seated") == "OCCUPIED"
+    assert h.act.taunts.count(TauntKind.ROBOT_LOST) == 1
+
+
+def test_low_hold_safety_loss(monkeypatch):
+    monkeypatch.setitem(PRESETS, "low", dict(detected=True, distance_m=0.9, posture=Posture.SITTING))
+    h = Harness(seat_confirm_distance_m=0.7)
+    h.to_wary()
+    assert h.run(1.0, "low") == "LOW_HOLD"
+    h.safety_alive = False
+    assert h.run(0.7) == "EMERGENCY"
+
+
 def test_robot_lost_when_person_sits():
     h = Harness()
     h.to_wary()

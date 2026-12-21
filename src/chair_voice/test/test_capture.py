@@ -39,6 +39,7 @@ def node(monkeypatch):
     n.image = n.image_sub = n.capture = None
     n.image_max_age_s = 1
     n.image_size = 512
+    n.color_template = ''
     n.crop_margin = .2
     n.vlm_mode = 'feature'
     n.single_prompt = n.feature_prompt = n.held_prompt = n.head_prompt = 'test'
@@ -123,6 +124,29 @@ def test_warming_uses_fixed_line_without_waiting(node):
     speak(node)
     node.ollama.generate.assert_not_called()
     node._say.assert_called_once_with('fixed', node.cycle)
+
+
+@pytest.mark.parametrize('level,cached,expected', [
+    (240, True, '白い服！'), (160, True, 'fixed'), (30, True, '黒い服！'), (240, False, 'fixed'),
+])
+def test_color_escape_no_ollama(node, level, cached, expected):
+    import numpy as np
+    img, det = frame(9)
+    person = det.people[0]
+    for idx, x, y in [(5, 20, 10), (6, 80, 10), (11, 20, 90), (12, 80, 90)]:
+        person.keypoints[2 * idx] = x
+        person.keypoints[2 * idx + 1] = y
+    node._snapshot = Mock(return_value=((bytes(img.data), 0), (det, 0)))
+    voice.decode_jpeg.return_value = np.full((100, 100, 3), level, np.uint8)
+    node.color_template = '{f}！'
+    node.voicevox = Mock()
+    node.voicevox.load.return_value = cached
+    node.planner.plan.return_value = Plan('escaped', first_line='first', templates=True, fallback='fixed')
+    node._speak(4, time.monotonic(), node.cycle)
+    node.ollama.generate.assert_not_called()
+    node._say.assert_called_once_with(expected, node.cycle)
+    person.scores[5] = 0.
+    assert voice.shirt_color(voice.decode_jpeg.return_value, det) == ''
 
 
 @pytest.mark.parametrize('once,fail', [(True, False), (False, True)])

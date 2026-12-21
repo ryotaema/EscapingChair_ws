@@ -6,6 +6,7 @@
   B / ○                射出（サーボで投げてリンクを戻す）
   十字キー右 / 左      しゃべる（voice.yaml の button：画像を見て煽る / button_fixed：決まったセリフ．音声タブか自動運転でしゃべる設定のとき）
   RB / R1 ＋十字キー   上 あいさつ / 下 お別れ / 右 お礼 / 左 自己紹介（同上．押している間シリンダは動かない）
+  LB＋START  自動運転の起動，MANUAL で押し直すと AUTO 開始．BACK で MANUAL
 pygame が無いとき・コントローラがつながっていないときは何もしない（GUI はそのまま使える）．
 """
 import os
@@ -34,6 +35,8 @@ class PadState:
     turbo: bool = False      # LT
     cyl: int = 0             # +1 伸ばす，-1 縮める
     fire: bool = False       # B を押した瞬間
+    auto: bool = False
+    manual: bool = False
     say: int = -1            # しゃべるボタンを押した瞬間の kind（9 = 画像を見て煽る，10 = 決まったセリフ，5〜8 = 手で出すセリフ，-1 = なし）
 
 
@@ -63,6 +66,7 @@ class Pad:
         self.name = ''
         self.next_scan = 0.0
         self.prev_fire = False
+        self.prev_start = self.prev_back = True
         self.prev_dpad = (False, False, False, False)
         if self.ok:
             try:
@@ -87,6 +91,7 @@ class Pad:
                 self.ctl = sdl_ctl.Controller(i)
                 self.name = sdl_ctl.name_forindex(i) or f'#{i}'
                 self.prev_fire = True  # つないだ瞬間に押されていても射出しない
+                self.prev_start = self.prev_back = True
                 self.prev_dpad = (True, True, True, True)
                 return
 
@@ -106,6 +111,8 @@ class Pad:
             ax = lambda a: c.get_axis(a) / 32767.0
             b = c.get_button
             fire = bool(b(pygame.CONTROLLER_BUTTON_B))
+            start = bool(b(pygame.CONTROLLER_BUTTON_START))
+            back = bool(b(pygame.CONTROLLER_BUTTON_BACK))
             s = PadState(deadman=bool(b(pygame.CONTROLLER_BUTTON_LEFTSHOULDER)),
                          linear=-ax(pygame.CONTROLLER_AXIS_LEFTY),     # SDL は下が ＋
                          angular=-ax(pygame.CONTROLLER_AXIS_RIGHTX),   # SDL は右が ＋
@@ -123,6 +130,10 @@ class Pad:
                     s.say = kind
                     break
             self.prev_dpad = dpad
+            s.manual = back and not self.prev_back
+            s.auto = (s.deadman and start and not self.prev_start and not back and not fire
+                      and not any(dpad) and not shape(s.linear) and not shape(s.angular))
+            self.prev_start, self.prev_back = start, back
             self.prev_fire = fire
             return s
         except pygame.error:

@@ -12,6 +12,7 @@
 voice:
   ros__parameters:
     once_per_escape: true      # false で旧方式（常時受信・上着/持ち物/頭を個別推論）
+    escape_color_template: "そこの{f}！ざんねん！"  # 後退後はCPUで服の色を判定し一言だけ。空なら従来のOllama
     single_prompt: '人物の最も確実な特徴を1つだけJSONで返して。上着ならtopに日本語の色と服の種類、持ち物ならheldに英語名、帽子や眼鏡ならheadに英語の色と名前を入れる。見えない場合は空。形式 {"top":"","held":"","head":""}。説明不要。'
     ollama_url: http://localhost:11434
     model: qwen2.5vl:3b

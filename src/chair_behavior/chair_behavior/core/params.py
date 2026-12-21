@@ -23,6 +23,7 @@ class BehaviorParams:
     sit_sign_on_frames: int = 5    # 誤射出防止のため厳しめ
     sit_sign_off_frames: int = 3
     seated_on_frames: int = 10
+    seat_confirm_distance_m: float = 0.0  # 0 なら姿勢のみで着席を確定する
     on_floor_on_frames: int = 5
 
     # --- 距離（ヒステリシス） ---
