@@ -233,7 +233,9 @@ GPU があるのに `cpu` になるときは，`ls /usr/lib/wsl/lib/libcuda.so.1
 **確認**：人に骨格が重なって表示される．GPU のときは，ログに `EP Error` や `Falling back to ['CPUExecutionProvider']` が**出ていない**こと．
 RTMO はセッション作成後にも CUDA が使えるか確認する．初期化に失敗すると警告を出し，モデル自動選択時は CPU 用の RTMO-t に戻る（重みのパスを指定した場合はそのモデルを維持する）．
 
-`Start-Chair.cmd` は WSL の `~/.local/share/escaping-chair/gpu-1.23.2` に GPU 版を分けて置くと，`.venv/chair-perception` の CPU 版より優先する．この構成にするには上の GPU 用コマンドで `--user` を `--target "$HOME/.local/share/escaping-chair/gpu-1.23.2"` に置き換える．既に CPU 版の環境がある場合は rtmlib，coloredlogs，humanfriendly，flatbuffers は再インストール不要．WSL で `CHAIR_GPU=0 bash tools/start-chair.sh preflight false false` とすると専用フォルダを使わずに起動前チェックができる．
+`Start-Chair.cmd` と `chair_gui.py` から起動する ROS は，WSL の `~/.local/share/escaping-chair/gpu-1.23.2` に GPU 版を分けて置くと，`.venv/chair-perception` の CPU 版より優先する．この構成にするには上の GPU 用コマンドで `--user` を `--target "$HOME/.local/share/escaping-chair/gpu-1.23.2"` に置き換える．既に CPU 版の環境がある場合は rtmlib，coloredlogs，humanfriendly，flatbuffers は再インストール不要．WSL で `CHAIR_GPU=0 bash tools/start-chair.sh preflight false false` とすると専用フォルダを使わずに起動前チェックができる．
+
+GUI でも `CHAIR_GPU=0 python3 firmware/chair_fw/host/chair_gui.py` で専用フォルダを使わずに比較できる．自動運転を始める前に，起動ログの「使うモデル」で実際の選択を確認する．
 
 ## 8. シミュレーション（Gazebo）
 

@@ -112,8 +112,11 @@ class VoiceNode(Node):
                 self._images(True)
         self.create_subscription(RobotState, 'behavior/state', self._on_state, 10)
         self.get_logger().info(f'once_per_escape={self.once}')
+        # 準備中は音声ワーカーから同じモデルへの要求を重ねない。
+        if self.use_vlm and (self.vlm_mode == 'feature' or any(cfg.vlm_prompt.values())):
+            self.reloading = True
+            threading.Thread(target=self._warm_up, daemon=True).start()
         threading.Thread(target=self._prepare, daemon=True).start()
-        threading.Thread(target=self._warm_up, daemon=True).start()
         threading.Thread(target=self._worker, daemon=True).start()
         self.get_logger().info(f'Ollama {self.ollama.url}（{self.ollama.model}），VOICEVOX {self.voicevox.url}，'
                                f'再生 {" ".join(self.player.cmd)}，画像を見る: {self.use_vlm}')
@@ -135,14 +138,20 @@ class VoiceNode(Node):
         except Exception as e:  # noqa: BLE001
             self.get_logger().error(f'VOICEVOX につながらない（{self.voicevox.url}）: {e}')
 
-    def _warm_up(self):
-        if self.use_vlm and any(self.planner.cfg.vlm_prompt.values()):
-            t = time.monotonic()
-            try:
-                self.ollama.warm_up()
-                self.get_logger().info(f'{self.ollama.model} を読み込んだ（{time.monotonic() - t:.1f} 秒）')
-            except Exception as e:  # noqa: BLE001
-                self.get_logger().error(f'Ollama につながらない（{self.ollama.url}）: {e}')
+    def _warm_up(self, reload_model=False):
+        t = time.monotonic()
+        try:
+            if reload_model:
+                self.ollama.unload()
+            prompt = self.single_prompt if self.once else self.feature_prompt
+            self.ollama.warm_up(image_size=self.image_size,
+                                feature_prompt=prompt if self.vlm_mode == 'feature' else '')
+            self.get_logger().info(f'Ollama 準備完了 {self.ollama.model}（{time.monotonic() - t:.1f} 秒）')
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().error(f'Ollama 準備失敗（次の発話で再試行）: {e}')
+        finally:
+            self.broken = 0
+            self.reloading = False
 
     # ---- 画像をとっておく ----
     def _continuous_image(self, m):
@@ -311,8 +320,10 @@ class VoiceNode(Node):
             self._say(plan.first_line, cycle)
         text = ''
         looks = plan.templates if self.vlm_mode == 'feature' else bool(plan.vlm_prompt)
-        if looks and self.use_vlm and not self.reloading:
-            if not self.once or snapshot:
+        if looks and self.use_vlm:
+            if self.reloading:
+                self.get_logger().info(f'{plan.kind} Ollama=0 回（準備中のため定型セリフ）')
+            elif not self.once or snapshot:
                 text = self._look_and_think(plan, snapshot, cycle)
             else:
                 self.get_logger().info(f'{plan.kind} once=True Ollama=0 回（定型セリフ）')
@@ -427,20 +438,8 @@ class VoiceNode(Node):
         if self.broken >= 2 and not self.reloading:
             self.reloading = True
             self.get_logger().warn('モデルの出力が続けて壊れたので，読み込み直す（その間は決まったセリフ）')
-            threading.Thread(target=self._reload, daemon=True).start()
+            threading.Thread(target=self._warm_up, args=(True,), daemon=True).start()
         return text
-
-    def _reload(self):
-        t = time.monotonic()
-        try:
-            self.ollama.unload()
-            self.ollama.warm_up()
-            self.get_logger().info(f'{self.ollama.model} を読み込み直した（{time.monotonic() - t:.1f} 秒）')
-        except Exception as e:  # noqa: BLE001
-            self.get_logger().error(f'読み込み直せない: {e}')
-        finally:
-            self.broken = 0
-            self.reloading = False
 
     def _save(self, kind, img, shown_b64, box, sec, raw, text):
         """モデルに見せた画像と出力を残す（save_dir．調整用）．index.jsonl に 1 回 1 行．

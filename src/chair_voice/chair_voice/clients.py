@@ -49,14 +49,17 @@ class Ollama:
         self.options = {'num_ctx': num_ctx, 'num_predict': num_predict, 'temperature': temperature}
         self.timeout_s = timeout_s
 
-    def warm_up(self):
-        """モデルを GPU に載せ，小さな画像で 1 回動かしておく．
-        載せるだけだと，最初の 1 回が数秒遅い（画像の処理の準備）．載せるのにも十数秒かかることがある"""
-        img = prepare_image(np.full((64, 64, 3), 128, np.uint8))
+    def warm_up(self, *, image_size=512, feature_prompt=''):
+        """カメラを使わず、本番と同じ長辺の縦長画像で画像処理と回答生成を準備する。"""
+        img = prepare_image(np.full((image_size, max(1, image_size * 3 // 4), 3), 128, np.uint8), None, image_size)
         r = requests.post(f'{self.url}/api/generate', json={
-            'model': self.model, 'system': self.system_prompt, 'prompt': '.', 'images': [img], 'stream': False,
-            'keep_alive': self.keep_alive, 'options': dict(self.options, num_predict=1)}, timeout=180)
+            'model': self.model, 'system': '' if feature_prompt else self.system_prompt,
+            'prompt': feature_prompt or '.', 'images': [img], 'stream': False,
+            'keep_alive': self.keep_alive, 'options': dict(self.options, num_predict=2, temperature=0.0)}, timeout=180)
         r.raise_for_status()
+        result = r.json()
+        if not result.get('done') or result.get('error'):
+            raise RuntimeError(result.get('error') or 'Ollama の準備が完了しませんでした')
 
     def unload(self):
         requests.post(f'{self.url}/api/generate', json={'model': self.model, 'keep_alive': 0}, timeout=30)

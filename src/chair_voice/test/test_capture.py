@@ -115,3 +115,38 @@ def test_next_approach_discards_old_answer(node):
     speak(node)
     node._say.assert_not_called()
     assert node.capture.best is None
+
+
+def test_warming_uses_fixed_line_without_waiting(node):
+    node.reloading = True
+    node._snapshot = Mock(return_value=object())
+    speak(node)
+    node.ollama.generate.assert_not_called()
+    node._say.assert_called_once_with('fixed', node.cycle)
+
+
+@pytest.mark.parametrize('once,fail', [(True, False), (False, True)])
+def test_warmup_releases_worker(node, once, fail):
+    node.once = once
+    node.reloading = True
+    node.single_prompt = 'single'
+    if fail:
+        node.ollama.warm_up.side_effect = TimeoutError()
+    node._warm_up()
+    node.ollama.warm_up.assert_called_once_with(image_size=512, feature_prompt='single' if once else 'test')
+    assert not node.reloading
+    assert node.get_logger().error.called == fail
+
+
+def test_warmup_request(monkeypatch):
+    import base64
+    from chair_voice import clients
+    post = Mock()
+    post.return_value.json.return_value = {'done': True}
+    monkeypatch.setattr(clients.requests, 'post', post)
+    client = clients.Ollama('http://localhost:11434', 'model', 'system', keep_alive='24h')
+    client.warm_up(feature_prompt='feature', image_size=256)
+    data = post.call_args.kwargs['json']
+    assert data['prompt'] == 'feature' and data['system'] == ''
+    assert data['keep_alive'] == '24h' and data['options']['num_predict'] == 2
+    assert clients.decode_jpeg(base64.b64decode(data['images'][0])).shape == (256, 192, 3)

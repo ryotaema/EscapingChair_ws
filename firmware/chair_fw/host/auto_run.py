@@ -74,14 +74,24 @@ def _preexec():
     ctypes.CDLL(None).prctl(1, signal.SIGINT)  # PR_SET_PDEATHSIG
 
 
-def spawn(cmd):
-    # Start-Chair.cmd 経由でない GUI でも、ROS の子プロセスに認識用の依存を渡す。
+def launch_env():
+    """tools/start-chair.sh と同じ順で GPU 版、共通依存、ROS の順に探索する。"""
     env = os.environ.copy()
     deps = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..',
                                         '.venv', 'chair-perception'))
-    if cmd[:2] == ['ros2', 'launch'] and os.path.isdir(deps):
-        paths = env.get('PYTHONPATH', '').split(os.pathsep)
-        env['PYTHONPATH'] = os.pathsep.join([deps] + [p for p in paths if p and p != deps])
+    gpu = os.path.expanduser('~/.local/share/escaping-chair/gpu-1.23.2')
+    paths = [deps] if os.path.isdir(deps) else []
+    if (env.get('CHAIR_GPU') != '0' and os.path.exists('/usr/lib/wsl/lib/libcuda.so.1')
+            and os.path.isfile(os.path.join(gpu, 'onnxruntime/capi/libonnxruntime_providers_cuda.so'))):
+        paths.insert(0, gpu)
+    paths.extend(p for p in env.get('PYTHONPATH', '').split(os.pathsep)
+                 if p and p.rstrip(os.sep) not in (deps, gpu))
+    env['PYTHONPATH'] = os.pathsep.join(paths)
+    return env
+
+
+def spawn(cmd):
+    env = launch_env() if cmd[:2] == ['ros2', 'launch'] else os.environ.copy()
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                          text=True, errors='replace', start_new_session=True, preexec_fn=_preexec, env=env)
 
