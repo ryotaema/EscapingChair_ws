@@ -61,6 +61,13 @@ class Ollama:
         if not result.get('done') or result.get('error'):
             raise RuntimeError(result.get('error') or 'Ollama の準備が完了しませんでした')
 
+    def gpu_share(self):
+        """読み込んだモデルのうち GPU に載った割合（0〜1）．分からなければ None．1 未満なら一部が CPU で動いていて遅い"""
+        for m in requests.get(f'{self.url}/api/ps', timeout=3).json().get('models', []):
+            if m.get('name', '').split(':')[0] == self.model.split(':')[0] and m.get('size'):
+                return m.get('size_vram', 0) / m['size']
+        return None
+
     def unload(self):
         requests.post(f'{self.url}/api/generate', json={'model': self.model, 'keep_alive': 0}, timeout=30)
 

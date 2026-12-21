@@ -61,7 +61,7 @@ def test_normalize_top():
     assert f('ピンクチェックシャツ') == 'ピンクのチェックシャツ' and f('ピンクと白のストライプ') == 'ピンクのストライプの服'
     assert f('赤いフリスビーを投げる女性の上着は「ベ') == ''
     assert f('赤い、レッドジャケット') == '赤いジャケット' and f('ストライプのトップス') == 'ストライプのトップス'
-    assert f('無着') == '' and f('Red') == '' and f('?' * 20) == '' and f('上着は「ベ') == ''
+    assert f('無着') == '' and f('Red') == '赤い服' and f('?' * 20) == '' and f('上着は「ベ') == ''
 
 
 def test_fill_templates():
@@ -152,3 +152,14 @@ def test_snapshot_keeper_keeps_better_within_interval():
     k.add(_snap(1.1, 7))
     k.add(_snap(1.2, 5))
     assert len(k.items) == 1 and k.items[0].score == 7
+
+
+def test_top_from_english():
+    from chair_voice.core import normalize_top, top_from_english
+    assert top_from_english('black') == '黒い服'
+    assert top_from_english('Black jacket') == '黒いジャケット'
+    assert top_from_english('gray hoodie') == 'グレーのパーカー'
+    assert top_from_english('白いシャツ') == '白いシャツ'   # 日本語はそのまま
+    assert top_from_english('nothing') == ''
+    assert normalize_top('black') == '黒い服'
+    assert normalize_top('red t-shirt') == '赤いTシャツ'

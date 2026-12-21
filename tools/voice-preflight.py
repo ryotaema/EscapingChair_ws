@@ -45,6 +45,12 @@ def main():
         ver = json.loads(get(ollama + '/api/version')).get('version', '?')
         names = [m.get('name', '') for m in json.loads(get(ollama + '/api/tags')).get('models', [])]
         print(f'Ollama {ver}（{ollama}）')
+        for m in json.loads(get(ollama + '/api/ps')).get('models', []):
+            if m.get('name', '').split(':')[0] == model.split(':')[0] and m.get('size'):
+                share = m.get('size_vram', 0) / m['size']
+                print(f'{model} は読み込み済み．GPU に {share:.0%}')
+                if share < 0.99:
+                    print('注意：一部が CPU で動いていて遅い（6 秒に間に合わない）．GPU のメモリを空ける（VOICEVOX を CPU にする，ほかのアプリを閉じる）')
         if p.get('use_vlm', True) and model not in names and f'{model}:latest' not in names:
             ng.append(f'Ollama に {model} が無い．Windows の PowerShell で ollama pull {model}')
     except Exception as e:  # noqa: BLE001

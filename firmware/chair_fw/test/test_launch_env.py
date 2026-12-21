@@ -10,10 +10,10 @@ launch_env = runpy.run_path(str(Path(__file__).parents[1] / 'host' / 'auto_run.p
 
 def test_gui_windows_audio(monkeypatch):
     monkeypatch.delenv('CHAIR_WINDOWS_AUDIO', raising=False)
-    assert launch_env()['CHAIR_WINDOWS_AUDIO'] == '1'
+    assert launch_env()['CHAIR_WINDOWS_AUDIO'] == '0'   # 既定は paplay
     assert 'CHAIR_WINDOWS_AUDIO' not in os.environ
-    monkeypatch.setenv('CHAIR_WINDOWS_AUDIO', '0')
-    assert launch_env()['CHAIR_WINDOWS_AUDIO'] == '0'
+    monkeypatch.setenv('CHAIR_WINDOWS_AUDIO', '1')
+    assert launch_env()['CHAIR_WINDOWS_AUDIO'] == '1'
 
 
 @pytest.mark.parametrize('enabled,driver,provider', [

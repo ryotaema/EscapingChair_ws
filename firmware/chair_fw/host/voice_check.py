@@ -33,6 +33,10 @@ def check_servers(ollama_url, voicevox_url, model):
         d['ollama'] = json.loads(_get(ollama_url + '/api/version')).get('version', '?')
         names = [m.get('name', '') for m in json.loads(_get(ollama_url + '/api/tags')).get('models', [])]
         d['model'] = model in names or f'{model}:latest' in names
+        for m in json.loads(_get(ollama_url + '/api/ps')).get('models', []):
+            if m.get('name', '').split(':')[0] == model.split(':')[0] and m.get('size'):
+                share = m.get('size_vram', 0) / m['size']
+                log(f'{model} は読み込み済み．GPU に {share:.0%}' + ('（一部が CPU で遅い．GPU のメモリを空ける）' if share < 0.99 else ''))
     except Exception as e:  # noqa: BLE001
         log(f'Ollama につながらない（{ollama_url}）: {e}')
     try:

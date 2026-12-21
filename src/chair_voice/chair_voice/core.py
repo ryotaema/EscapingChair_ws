@@ -159,6 +159,25 @@ _PATTERN_RE = re.compile(r'(ストライプ|チェック柄|チェック|ボー�
 _NO_TOP = ('無着', 'なし', '不明', '見えない', '着ていない', '裸')
 
 
+_EN_TOPS = [('hooded sweatshirt', 'パーカー'), ('hoodie', 'パーカー'), ('sweatshirt', 'トレーナー'), ('t-shirt', 'Tシャツ'),
+            ('tshirt', 'Tシャツ'), ('tee', 'Tシャツ'), ('polo', 'ポロシャツ'), ('shirt', 'シャツ'), ('blouse', 'ブラウス'),
+            ('jacket', 'ジャケット'), ('coat', 'コート'), ('sweater', 'セーター'), ('cardigan', 'カーディガン'), ('vest', 'ベスト'),
+            ('suit', 'スーツ'), ('uniform', 'ユニフォーム'), ('jersey', 'ユニフォーム'), ('dress', 'ワンピース'), ('top', '服')]
+
+
+def top_from_english(text: str) -> str:
+    """上着の答えが英語なら日本語にする（「black jacket」→「黒いジャケット」，色だけなら「黒い服」）．
+    日本語が入っていればそのまま．色も服も分からなければ ''"""
+    if not text or re.search(r'[ぁ-んァ-ヶ一-龥]', text):
+        return text
+    s = text.strip().lower()
+    c = next((m.group(1) for m in [re.search(r'\b(' + '|'.join(_EN_COLORS) + r')\b', s)] if m), '')
+    name = next((ja for en, ja in _EN_TOPS if re.search(r'\b' + re.escape(en) + r's?\b', s)), '')
+    if not c and not name:
+        return ''
+    return (_EN_COLORS[c] if c else '') + (name or '服')
+
+
 def normalize_top(text: str, max_chars: int = 14) -> str:
     """上着の答えから服の名前と色を探し，「黒いジャケット」「グレーのストライプのシャツ」の形に組み立て直す．
     服の名前がなく色だけなら「黒い服」．どちらもなければ ''．
@@ -166,6 +185,7 @@ def normalize_top(text: str, max_chars: int = 14) -> str:
     「黒＋Nike」→「黒い服」"""
     if not text or is_broken(text):
         return ''
+    text = top_from_english(text)
     s = text.strip().splitlines()[0]
     q = re.search(r'「([^」]*)', s)                    # 「上着は「ベージュ…」→ かぎかっこの中だけ
     s = q.group(1) if q else s

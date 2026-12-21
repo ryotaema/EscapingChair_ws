@@ -17,7 +17,7 @@ joy_teleop:
     sign_angular: 1.0         # 左に倒して左に回らなければ -1.0
     max_linear_mps: 0.2       # ふつう
     max_angular_rps: 1.0
-    turbo_linear_mps: 0.4     # LT を引いている間．最高速（約 0.38 m/s．4700 mV）を超える値にして，いつも最高速にする
+    turbo_linear_mps: 0.62    # LT を引いている間．最高速（3300 mV を超えてドライバのつまみの速さ．約 0.62 m/s）になる値
     turbo_angular_rps: 2.0
     deadzone: 0.1
     button_deadman: 9         # L1 / LB：押している間だけ走る．射出機構もこれと一緒に

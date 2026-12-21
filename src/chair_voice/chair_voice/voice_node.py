@@ -33,7 +33,7 @@ from std_msgs.msg import String
 from .capture import Capture
 from .shirt import COLORS, shirt_color
 from .clients import Ollama, Player, Voicevox, decode_jpeg, find_player, prepare_image
-from .core import (KIND_ROBOT_LOST, KINDS, Planner, Snapshot, SnapshotKeeper, VoiceConfig, choose_feature, clean_line,
+from .core import (KIND_ROBOT_LOST, KINDS, Plan, Planner, Snapshot, SnapshotKeeper, VoiceConfig, choose_feature, clean_line,
                    crop_box, head_from_english, held_from_english, is_broken, look_score, normalize_top, parse_words)
 
 SNAPSHOT_KINDS = ('escaped', 'failed_sit')    # 逃げ始めたときの画像を使う種類（ボタンは今の画像）
@@ -41,6 +41,11 @@ ESCAPE_NEAR = ('WATCH', 'WARY', 'ESCAPE')     # この間は音声の作り置�
 
 
 class VoiceNode(Node):
+    ollama_kinds = frozenset({'button', 'escaped', 'failed_sit'})   # voice.yaml の ollama_kinds がないとき
+    gpu_ok = False         # Ollama のモデルが全部 GPU に載っている（起動時に確かめる）．載っていなければ自動運転では使わない
+    early = None           # 逃げ始めに聞き始めた Ollama（_start_early）
+    early_think_s = 0.0
+
     def __init__(self):
         super().__init__('voice')
         p = self.declare_parameter
@@ -105,6 +110,13 @@ class VoiceNode(Node):
         self.once = p('once_per_escape', False).value
         self.color_template = p('escape_color_template', '').value if self.once and self.vlm_mode == 'feature' else ''
         self.single_prompt = text('single_prompt')
+        # Ollama（GPU）で画像を見る種類．自動運転中に使うと認識と GPU を取り合い，次の逃げが遅れる
+        self.ollama_kinds = set(texts('ollama_kinds')) or VoiceNode.ollama_kinds
+        # 逃げ始めた瞬間に，近づいてくる間の画像で Ollama に聞き始める（逃げている間と確認の間は認識の結果で動かないので，
+        # GPU を取り合っても逃げが遅れない）．この秒数（逃げ始めから）で締め切る．0 なら使わない
+        self.early_think_s = p('early_think_s', 3.0).value
+        self.early = None
+        self.gpu_ok = False
         self.cycle = 0
         self.capture = None
         self.image_sub = None
@@ -114,7 +126,7 @@ class VoiceNode(Node):
             if not self.once:
                 self._images(True)
         self.create_subscription(RobotState, 'behavior/state', self._on_state, 10)
-        self.get_logger().info(f'once_per_escape={self.once}')
+        self.get_logger().info(f'once_per_escape={self.once}，Ollama で画像を見る種類: {sorted(self.ollama_kinds)}')
         # 準備中は音声ワーカーから同じモデルへの要求を重ねない。
         if self.use_vlm and (self.vlm_mode == 'feature' or any(cfg.vlm_prompt.values())):
             self.reloading = True
@@ -161,6 +173,19 @@ class VoiceNode(Node):
             self.ollama.warm_up(image_size=self.image_size,
                                 feature_prompt=prompt if self.vlm_mode == 'feature' else '')
             self.get_logger().info(f'Ollama 準備完了 {self.ollama.model}（{time.monotonic() - t:.1f} 秒）')
+            try:
+                share = self.ollama.gpu_share()
+                self.gpu_ok = share is not None and share >= 0.99
+                if share is not None and share < 0.99:
+                    self.get_logger().warn(f'Ollama のモデルが GPU に {share:.0%} しか載っていない（残りは CPU で遅い）．'
+                                           '自動運転では Ollama を使わない（ボタンだけ）．GPU のメモリを空ける（VOICEVOX を CPU にする，'
+                                           'ほかのアプリを閉じる）と使えるようになる（起動し直す）')
+                elif share is not None:
+                    self.get_logger().info('Ollama のモデルは全部 GPU に載っている（自動運転でも逃げ始めに聞く）')
+                else:
+                    self.get_logger().warn('Ollama のモデルが GPU に載ったか分からないので，自動運転では Ollama を使わない')
+            except Exception:  # noqa: BLE001
+                pass
         except Exception as e:  # noqa: BLE001
             self.get_logger().error(f'Ollama 準備失敗（次の発話で再試行）: {e}')
         finally:
@@ -230,7 +255,69 @@ class VoiceNode(Node):
                 self._images(False)
                 if self.state != 'OBSERVE' or prev != 'ESCAPE':
                     self.capture = None
+            if self.state == 'ESCAPE' and prev != 'ESCAPE':
+                self._start_early(self.cycle)
             self.lock.notify_all()
+
+    # ---- 逃げ始めに Ollama に聞く ----
+    def _start_early(self, cycle):
+        """lock の中で呼ぶ．答えは self.early に入る（cycle が変わったら使わない）"""
+        if not (self.once and self.use_vlm and self.vlm_mode == 'feature' and self.early_think_s > 0
+                and 'escaped' in self.ollama_kinds):
+            return
+        if not self.gpu_ok or self.reloading:
+            self.get_logger().info('逃げ始めの Ollama：GPU に全部載っていない（か準備中）ので使わない')
+            return
+        t0 = time.monotonic()
+        early = {'cycle': cycle, 'out': {'calls': 0, 'top': '', 'held': '', 'head': '', 'error': None, 'stop': False},
+                 'done': threading.Event(), 't0': t0, 'deadline': t0 + self.early_think_s, 'which': ''}
+        self.early = early
+        threading.Thread(target=self._early_ask, args=(early,), daemon=True).start()
+
+    def _early_ask(self, early):
+        out = early['out']
+        try:
+            best = None
+            while time.monotonic() < early['t0'] + 0.8:  # 逃げ始めに画像がまだなければ少し待つ（近づいてくる間の画像が普通はある）
+                with self.lock:
+                    if self.cycle != early['cycle']:
+                        return
+                    best = self.capture.best if self.capture else None
+                if best:
+                    break
+                time.sleep(0.05)
+            if not best:
+                out['error'] = '近づいてくる間の画像がない'
+                return
+            image, dets = best
+            img = decode_jpeg(image[0])
+            box = self._target_box(img.shape[1], img.shape[0], dets, True)
+            shown = prepare_image(img, box, self.image_size)
+            plan = Plan(kind='escaped', vlm_prompt=self.planner.cfg.vlm_prompt.get('escaped', ''))
+            self._ask(plan, shown, early['deadline'], out)
+        except Exception as e:  # noqa: BLE001
+            out['error'] = e
+        finally:
+            early['done'].set()
+
+    def _early_line(self, kind, cycle, wait):
+        """逃げ始めに聞いた答えで kind の型を埋める．なければ ''"""
+        early = self.early
+        if not early or early['cycle'] != cycle:
+            return ''
+        if wait:
+            early['done'].wait(max(0.0, early['deadline'] - time.monotonic()))
+        out = early['out']
+        if not early['done'].is_set() or not (out['top'] or out['held'] or out['head']):
+            if wait:
+                why = out['error'] or f'逃げ始めから {self.early_think_s:.0f} 秒で間に合わなかった'
+                self.get_logger().info(f'{kind} 逃げ始めの Ollama={out["calls"]} 回：使えない（{why}）')
+            return ''
+        text = self._fill(kind, normalize_top(out['top']), held_from_english(out['held'], self.held_words),
+                          head_from_english(out['head'], self.head_words))
+        self.get_logger().info(f'{kind} 逃げ始めの Ollama={out["calls"]} 回 → 逃げ始めから '
+                               f'{time.monotonic() - early["t0"]:.1f} 秒で「{text}」')
+        return text
 
     def _on_dets(self, msg):
         if not self.once:
@@ -344,10 +431,17 @@ class VoiceNode(Node):
         snapshot = self._snapshot(plan.kind, cycle) if self.once and self.use_vlm else None
         if self.once and cycle != self.cycle:
             return
-        if self.color_template and plan.kind == 'escaped' and self.use_vlm:
-            text = self._color_line(snapshot)
-            self.get_logger().info(f'escaped Ollama=0 回（{"服の色" if text else "定型セリフ"}）')
-            text = text or plan.fallback or plan.first_line
+        early = self.early if self.early and self.early['cycle'] == cycle else None
+        if plan.kind == 'escaped' and self.use_vlm and (self.color_template or early):
+            text = ''
+            if early:
+                if plan.first_line:
+                    self._say(plan.first_line, cycle)
+                text = self._early_line('escaped', cycle, True)
+            if not text and self.color_template:
+                text = self._color_line(snapshot)
+                self.get_logger().info(f'escaped Ollama=0 回（{"服の色" if text else "定型セリフ"}）')
+            text = text or plan.fallback or ('' if early else plan.first_line)
             if text and not self.cancel and cycle == self.cycle:
                 self._say(text, cycle)
                 self._report(self.player.wait())
@@ -355,9 +449,13 @@ class VoiceNode(Node):
             return
         if plan.first_line:
             self._say(plan.first_line, cycle)
-        text = ''
-        looks = plan.templates if self.vlm_mode == 'feature' else bool(plan.vlm_prompt)
-        if looks and self.use_vlm:
+        text = self._early_line(plan.kind, cycle, False) if plan.kind == 'failed_sit' and plan.templates else ''
+        looks = (plan.templates and not text) if self.vlm_mode == 'feature' else bool(plan.vlm_prompt)
+        if text:
+            pass
+        elif looks and self.use_vlm and plan.kind not in self.ollama_kinds:
+            self.get_logger().info(f'{plan.kind} Ollama=0 回（ollama_kinds にないので定型セリフ）')
+        elif looks and self.use_vlm:
             if self.reloading:
                 self.get_logger().info(f'{plan.kind} Ollama=0 回（準備中のため定型セリフ）')
             elif not self.once or snapshot:

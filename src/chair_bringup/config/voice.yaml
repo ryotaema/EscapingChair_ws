@@ -11,13 +11,16 @@
 #   button      画像を見て煽る（右）    button_fixed  決まったセリフ（左）
 voice:
   ros__parameters:
+    ollama_kinds: [button, escaped]   # Ollama（GPU）で画像を見る種類．escaped は逃げ始めた瞬間に聞き始め（early_think_s），尻もちも同じ答えを使い回す．
+                                      # 起動時にモデルが GPU に全部載っていなければ，自動運転では使わない（ボタンだけ）
+    early_think_s: 3.0         # 逃げ始めからこの秒数で締め切る（逃げる 2 秒＋確認の間．認識の結果で動かない間に終える）．間に合わなければ服の色の一言
     once_per_escape: true      # false で旧方式（常時受信・上着/持ち物/頭を個別推論）
     escape_color_template: "そこの{f}！ざんねん！"  # 後退後はCPUで服の色を判定し一言だけ。空なら従来のOllama
     single_prompt: '人物の最も確実な特徴を1つだけJSONで返して。上着ならtopに日本語の色と服の種類、持ち物ならheldに英語名、帽子や眼鏡ならheadに英語の色と名前を入れる。見えない場合は空。形式 {"top":"","held":"","head":""}。説明不要。'
     ollama_url: http://localhost:11434
     model: qwen2.5vl:3b
     keep_alive: 24h             # モデルを GPU に置いておく時間．短いと，しばらくしゃべらなかったあとの読み込み直し（十数秒）で時間切れになる
-    num_ctx: 4096               # プロンプト（指示と画像）が約 1,600 トークン．超えると黙って切られる
+    num_ctx: 2048               # プロンプト（指示と画像）が約 1,600 トークン．超えると黙って切られる
     num_predict: 48
     temperature: 0.7
     ollama_timeout_s: 15.0
@@ -62,7 +65,7 @@ voice:
     speed: 1.1
     pitch: 0.05
     intonation: 1.5
-    player: ""                 # 空なら paplay，なければ aplay
+    player: ""                 # 空なら paplay，なければ aplay（環境変数 CHAIR_WINDOWS_AUDIO=1 のときだけ Windows の powershell.exe）
 
     system_prompt: |
       あなたは人間に座られることが嫌いな，

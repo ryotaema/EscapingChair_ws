@@ -68,7 +68,7 @@ Windows 側で `Start-Chair.cmd` をダブルクリックすると音声なし�
 Pico（2e8a:000a）と前カメラ（0c45:6366）を USB ID で探す。Logitech F310 は背面を X にして起動前に接続すると自動で有効になる。接続済みなら再接続を省き、同じ ID が複数ある場合は中止する。WSL でデバイスへのアクセスを確認後、MANUAL で起動する。初回のモデル取得にはネット接続が必要。終了は Ctrl+C。抜き差し後は再実行する。
 
 Windows PowerShell からは以下のオプションも使える。
-自動運転・音声タブを使う場合、`-ConnectOnly` の後に別の WSL 端末で GUI を起動しても、既定で Windows の音声出力を使う。`powershell.exe` が見つからない場合や GUI 起動時に `CHAIR_WINDOWS_AUDIO=0` を指定した場合は Linux 側で再生する。
+音は WSL の `paplay`（WSLg）で鳴らし，Windows の既定の出力デバイスから出る．Windows 側の `powershell.exe` で鳴らすときは，GUI や `Start-Chair.cmd` を `CHAIR_WINDOWS_AUDIO=1` を付けて起動する（しゃべるたびに Windows のプログラムを起動するので重い）．
 
 ```powershell
 .\Start-Chair.cmd -Check         # Windows の認識状況と WSL の依存関係だけを確認

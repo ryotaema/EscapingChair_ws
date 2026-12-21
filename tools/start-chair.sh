@@ -4,7 +4,7 @@ cd "$(dirname "$0")/.."
 # ROS は全部この PC の中で動くので，LAN に出さない（ミラーモードの WSL は LAN に直接つながり，
 # .bashrc の ROS_DOMAIN_ID もここでは読まれないので，椅子のノート PC などの ROS と混ざるおそれがある）
 export ROS_LOCALHOST_ONLY=1
-export CHAIR_WINDOWS_AUDIO=1
+export CHAIR_WINDOWS_AUDIO=${CHAIR_WINDOWS_AUDIO:-0}   # 音は WSL の paplay（1 なら Windows 側の powershell.exe）
 if [[ $1 == test-joy ]]; then
     bash tools/chair-f310.sh
     source /opt/ros/humble/setup.bash

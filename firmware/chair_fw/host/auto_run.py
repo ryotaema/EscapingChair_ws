@@ -77,9 +77,9 @@ def _preexec():
 def launch_env():
     """GUI から起動する ROS に音声出力と GPU の設定を渡す。"""
     env = os.environ.copy()
-    # -ConnectOnly の後に別端末で GUI を開いても Windows 再生を優先する。
-    # powershell.exe がない環境では voice_node が Linux のプレイヤーを選ぶ。
-    env.setdefault('CHAIR_WINDOWS_AUDIO', '1')
+    # 音は WSL の paplay で鳴らす（powershell.exe はしゃべるたびに Windows のプログラムを起動して重い）．
+    # Windows 側で鳴らすときは CHAIR_WINDOWS_AUDIO=1 を付けて GUI を起動する
+    env.setdefault('CHAIR_WINDOWS_AUDIO', '0')
     deps = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..',
                                         '.venv', 'chair-perception'))
     gpu = os.path.expanduser('~/.local/share/escaping-chair/gpu-1.23.2')
