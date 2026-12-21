@@ -30,6 +30,7 @@ import time
 import rclpy
 from chair_interfaces.msg import RobotState, SafetyStatus
 from geometry_msgs.msg import Twist
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from std_msgs.msg import Int8, String
 from std_srvs.srv import Trigger
@@ -102,7 +103,9 @@ class HwBridge(Node):
         self.create_service(Trigger, 'ejector/arm', lambda q, r: self._start_seq(('arm',), r))
         self.create_service(Trigger, 'ejector/reload', lambda q, r: self._start_seq(('reload',), r))
         self.create_service(Trigger, 'hw/alarm_reset', self._on_alarm_reset)
-        self.create_timer(1.0 / self.rate_hz, self._tick)
+        # 安全信号の送信周期をシステム時刻の補正から切り離す。
+        self._control_clock = Clock(clock_type=ClockType.STEADY_TIME)
+        self.create_timer(1.0 / self.rate_hz, self._tick, clock=self._control_clock)
         self.create_timer(0.2, self._publish_status)
         self.get_logger().info(f'最高速度の見込み {max_speed_mps(self.drive):.2f} m/s（hardware.yaml の値から）')
 

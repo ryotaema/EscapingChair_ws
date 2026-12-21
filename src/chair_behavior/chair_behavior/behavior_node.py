@@ -7,6 +7,7 @@ from functools import partial
 import rclpy
 from chair_interfaces.msg import PersonState, RobotState, SafetyStatus, TauntEvent
 from geometry_msgs.msg import Twist
+from rclpy.clock import Clock, ClockType
 from rclpy.node import Node
 from std_srvs.srv import Trigger
 
@@ -57,6 +58,10 @@ class BehaviorNode(Node):
         # 安全信号の購読・制御タイマー開始前に済ませ，AUTO 移行中の停止を防ぐ．
         self.get_logger().info("行動制御を初期化中")
         params = self._declare_params()
+        # WSL の時刻補正で受信間隔が飛ばないよう、実機はタイマーと経過時間を単調時計にそろえる。
+        # シミュレーションは /clock に追従し、メッセージのヘッダは常に ROS 時刻を使う。
+        self._control_clock = (self.get_clock() if self.get_parameter("use_sim_time").value
+                               else Clock(clock_type=ClockType.STEADY_TIME))
         self.behavior = ChairBehavior(params, _RosActuators(self))
 
         # 入力の時刻はヘッダではなく受信時刻を使う（PC 間・sim 間の時刻ずれの影響を受けない）
@@ -69,7 +74,7 @@ class BehaviorNode(Node):
         self.eject_client = self.create_client(Trigger, "ejector/eject")
         for name in ChairBehavior.COMMANDS:
             self.create_service(Trigger, f"behavior/{name}", partial(self._on_command, name))
-        self.create_timer(1.0 / params.tick_rate_hz, self._tick)
+        self.create_timer(1.0 / params.tick_rate_hz, self._tick, clock=self._control_clock)
 
     def _declare_params(self) -> BehaviorParams:
         values = {}
@@ -78,7 +83,7 @@ class BehaviorNode(Node):
         return BehaviorParams(**values)
 
     def _now(self) -> float:
-        return self.get_clock().now().nanoseconds * 1e-9
+        return self._control_clock.now().nanoseconds * 1e-9
 
     def _on_person(self, msg: PersonState) -> None:
         self.behavior.on_person(PersonObs(
