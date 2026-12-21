@@ -13,7 +13,7 @@ voice:
   ros__parameters:
     startup_line: "おはよう！"  # robot.launch.py の起動時に1回。空なら無音
     ollama_kinds: [button, escaped]   # Ollama（GPU）で画像を見る種類．escaped は逃げ始めた瞬間に聞き始め（early_think_s），尻もちも同じ答えを使い回す．
-                                      # 起動時にモデルが GPU に全部載っていなければ，自動運転では使わない（ボタンだけ）
+                                      # 画像送信前に毎回 GPU への全量搭載を確認する（ボタンも同様）
     early_think_s: 3.0         # 逃げ始めからこの秒数で締め切る（逃げる 2 秒＋確認の間．認識の結果で動かない間に終える）．間に合わなければ服の色の一言
     once_per_escape: true      # false で旧方式（常時受信・上着/持ち物/頭を個別推論）
     escape_color_template: "そこの{f}！ざんねん！"  # 後退後はCPUで服の色を判定し一言だけ。空なら従来のOllama

@@ -43,7 +43,6 @@ ESCAPE_NEAR = ('WATCH', 'WARY', 'ESCAPE')     # この間は音声の作り置�
 
 class VoiceNode(Node):
     ollama_kinds = frozenset({'button', 'escaped', 'failed_sit'})   # voice.yaml の ollama_kinds がないとき
-    gpu_ok = False         # Ollama のモデルが全部 GPU に載っている（起動時に確かめる）．載っていなければ自動運転では使わない
     early = None           # 逃げ始めに聞き始めた Ollama（_start_early）
     early_think_s = 0.0
 
@@ -120,7 +119,6 @@ class VoiceNode(Node):
         # GPU を取り合っても逃げが遅れない）．この秒数（逃げ始めから）で締め切る．0 なら使わない
         self.early_think_s = p('early_think_s', 3.0).value
         self.early = None
-        self.gpu_ok = False
         self.cycle = 0
         self.capture = None
         self.image_sub = None
@@ -135,6 +133,7 @@ class VoiceNode(Node):
         if self.use_vlm and (self.vlm_mode == 'feature' or any(cfg.vlm_prompt.values())):
             self.reloading = True
             threading.Thread(target=self._warm_up, daemon=True).start()
+            self.create_timer(30.0, self._check_recovery)
         threading.Thread(target=self._prepare, daemon=True).start()
         threading.Thread(target=self._worker, daemon=True).start()
         self.get_logger().info(f'Ollama {self.ollama.url}（{self.ollama.model}），VOICEVOX {self.voicevox.url}，'
@@ -168,6 +167,27 @@ class VoiceNode(Node):
         except Exception as e:  # noqa: BLE001
             self.get_logger().error(f'VOICEVOX につながらない（{self.voicevox.url}）: {e}')
 
+    def _check_recovery(self):
+        # ROS コールバックでは通信しない。AUTO 中は画像送信直前の確認だけ行う。
+        with self.lock:
+            if self.state != 'MANUAL' or self.busy or self.reloading or self.thinking:
+                return
+        threading.Thread(target=self._recover_gpu, daemon=True).start()
+
+    def _recover_gpu(self):
+        try:
+            status = self.ollama.gpu_status()
+        except Exception as e:  # noqa: BLE001
+            self.get_logger().warn(f'Ollama の復旧確認を延期: {e}')
+            return
+        if status not in ('missing', 'partial'):
+            return
+        with self.lock:
+            if self.state != 'MANUAL' or self.busy or self.reloading or self.thinking:
+                return
+            self.reloading = True
+        self._warm_up(reload_model=status == 'partial')
+
     def _warm_up(self, reload_model=False):
         t = time.monotonic()
         try:
@@ -177,21 +197,8 @@ class VoiceNode(Node):
             self.ollama.warm_up(image_size=self.image_size,
                                 feature_prompt=prompt if self.vlm_mode == 'feature' else '')
             self.get_logger().info(f'Ollama 準備完了 {self.ollama.model}（{time.monotonic() - t:.1f} 秒）')
-            try:
-                share = self.ollama.gpu_share()
-                self.gpu_ok = share is not None and share >= 0.99
-                if share is not None and share < 0.99:
-                    self.get_logger().warn(f'Ollama のモデルが GPU に {share:.0%} しか載っていない（残りは CPU で遅い）．'
-                                           '自動運転では Ollama を使わない（ボタンだけ）．GPU のメモリを空ける（VOICEVOX を CPU にする，'
-                                           'ほかのアプリを閉じる）と使えるようになる（起動し直す）')
-                elif share is not None:
-                    self.get_logger().info('Ollama のモデルは全部 GPU に載っている（自動運転でも逃げ始めに聞く）')
-                else:
-                    self.get_logger().warn('Ollama のモデルが GPU に載ったか分からないので，自動運転では Ollama を使わない')
-            except Exception:  # noqa: BLE001
-                pass
         except Exception as e:  # noqa: BLE001
-            self.get_logger().error(f'Ollama 準備失敗（次の発話で再試行）: {e}')
+            self.get_logger().error(f'Ollama 準備失敗（定型セリフを使用）: {e}')
         finally:
             self.broken = 0
             self.reloading = False
@@ -269,8 +276,8 @@ class VoiceNode(Node):
         if not (self.once and self.use_vlm and self.vlm_mode == 'feature' and self.early_think_s > 0
                 and 'escaped' in self.ollama_kinds):
             return
-        if not self.gpu_ok or self.reloading:
-            self.get_logger().info('逃げ始めの Ollama：GPU に全部載っていない（か準備中）ので使わない')
+        if self.reloading:
+            self.get_logger().info('逃げ始めの Ollama：準備中のため使わない')
             return
         t0 = time.monotonic()
         early = {'cycle': cycle, 'out': {'calls': 0, 'top': '', 'held': '', 'head': '', 'error': None, 'stop': False},

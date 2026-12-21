@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import tempfile
 import threading
+import time
 
 import cv2
 import numpy as np
@@ -51,6 +52,14 @@ class Ollama:
 
     def warm_up(self, *, image_size=512, feature_prompt=''):
         """カメラを使わず、本番と同じ長辺の縦長画像で画像処理と回答生成を準備する。"""
+        # 画像を送る前にモデルだけ読み込む。
+        load = requests.post(f'{self.url}/api/generate', json={
+            'model': self.model, 'stream': False, 'keep_alive': self.keep_alive,
+            'options': self.options}, timeout=180)
+        load.raise_for_status()
+        if not load.json().get('done'):
+            raise RuntimeError('Ollama の読み込み未完了')
+        self.require_gpu()
         img = prepare_image(np.full((image_size, max(1, image_size * 3 // 4), 3), 128, np.uint8), None, image_size)
         r = requests.post(f'{self.url}/api/generate', json={
             'model': self.model, 'system': '' if feature_prompt else self.system_prompt,
@@ -61,23 +70,44 @@ class Ollama:
         if not result.get('done') or result.get('error'):
             raise RuntimeError(result.get('error') or 'Ollama の準備が完了しませんでした')
 
-    def gpu_share(self):
-        """読み込んだモデルのうち GPU に載った割合（0〜1）．分からなければ None．1 未満なら一部が CPU で動いていて遅い"""
-        for m in requests.get(f'{self.url}/api/ps', timeout=3).json().get('models', []):
-            if m.get('name', '').split(':')[0] == self.model.split(':')[0] and m.get('size'):
-                return m.get('size_vram', 0) / m['size']
-        return None
+    def gpu_status(self, timeout=0.5):
+        """指定したモデルとコンテキスト長で全量が GPU に載る場合だけ許可する。"""
+        response = requests.get(f'{self.url}/api/ps', timeout=timeout)
+        response.raise_for_status()
+        name = self.model if ':' in self.model.split('/')[-1] else self.model + ':latest'
+        models = response.json()['models']
+        for model in models:
+            if model['name'] != name:
+                continue
+            size, vram = model.get('size'), model.get('size_vram')
+            if (model.get('context_length') != self.options['num_ctx']
+                    or not isinstance(size, int) or size <= 0
+                    or not isinstance(vram, int) or not 0 <= vram <= size):
+                return 'unknown'
+            return 'ready' if vram == size else ('partial' if len(models) == 1 else 'unknown')
+        return 'missing' if not models else 'unknown'
+
+    def require_gpu(self, timeout=0.5):
+        if self.gpu_status(timeout) == 'ready':
+            return
+        raise RuntimeError(f'{self.model} の指定設定で GPU 100% を確認できないため画像推論を省略')
 
     def unload(self):
         requests.post(f'{self.url}/api/generate', json={'model': self.model, 'keep_alive': 0}, timeout=30)
 
     def generate(self, prompt: str, image_b64: str, system=None, timeout_s=None, **options) -> str:
         """system: None なら system_prompt．timeout_s: この 1 回だけの制限時間．options: num_predict や temperature を変えるとき"""
+        budget = min(self.timeout_s, timeout_s or self.timeout_s)
+        deadline = time.monotonic() + budget
+        self.require_gpu(timeout=min(0.5, budget))
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError('GPU 確認中に発話期限を超過')
         r = requests.post(f'{self.url}/api/generate', json={
             'model': self.model, 'system': self.system_prompt if system is None else system, 'prompt': prompt,
             'images': [image_b64], 'stream': False, 'keep_alive': self.keep_alive,
             'options': dict(self.options, **options),
-        }, timeout=min(self.timeout_s, timeout_s or self.timeout_s))
+        }, timeout=remaining)
         r.raise_for_status()
         return r.json().get('response', '')
 

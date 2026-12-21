@@ -131,7 +131,7 @@ def test_startup_then_auto_again(node, monkeypatch):
         monkeypatch.setattr(voice.rclpy, 'ok', Mock(side_effect=[True, False]))
         node._worker()
         assert not node.startup_pending
-    assert [c.args[0] for c in node._say.call_args_list] == ['起動したよ！', '自動運転開始', '自動運転開始']
+    assert [c.args[0] for c in node._say.call_args_list] == ['おはよう！', '自動運転開始', '自動運転開始']
     node.ollama.generate.assert_not_called()
 
 
@@ -198,9 +198,70 @@ def test_warmup_request(monkeypatch):
     post = Mock()
     post.return_value.json.return_value = {'done': True}
     monkeypatch.setattr(clients.requests, 'post', post)
+    get = Mock()
+    get.return_value.json.return_value = {'models': [
+        dict(name='model:latest', size=100, size_vram=100, context_length=4096)]}
+    monkeypatch.setattr(clients.requests, 'get', get)
     client = clients.Ollama('http://localhost:11434', 'model', 'system', keep_alive='24h')
     client.warm_up(feature_prompt='feature', image_size=256)
+    assert post.call_count == 2
+    assert 'images' not in post.call_args_list[0].kwargs['json']
     data = post.call_args.kwargs['json']
     assert data['prompt'] == 'feature' and data['system'] == ''
     assert data['keep_alive'] == '24h' and data['options']['num_predict'] == 2
     assert clients.decode_jpeg(base64.b64decode(data['images'][0])).shape == (256, 192, 3)
+
+
+@pytest.mark.parametrize('change', [
+    {'size_vram': 999}, {'name': 'model:7b'}, {'context_length': 4096},
+    {'size_vram': None}, {'size': 0, 'size_vram': 0},
+])
+def test_gpu_required_before_every_image(monkeypatch, change):
+    from chair_voice import clients
+    get, post = Mock(), Mock()
+    monkeypatch.setattr(clients.requests, 'get', get)
+    monkeypatch.setattr(clients.requests, 'post', post)
+    post.return_value.json.return_value = {'done': True, 'response': 'ok'}
+    model = dict(name='model:3b', size=1000, size_vram=1000, context_length=2048)
+    get.return_value.json.return_value = {'models': [dict(model, **change)]}
+    client = clients.Ollama('http://localhost', 'model:3b', '', num_ctx=2048)
+    with pytest.raises(RuntimeError):
+        client.warm_up()
+    assert post.call_count == 1 and 'images' not in post.call_args.kwargs['json']
+    get.return_value.json.return_value = {'models': [model]}
+    assert client.generate('prompt', 'image') == 'ok'
+    get.return_value.json.return_value = {'models': []}
+    with pytest.raises(RuntimeError):
+        client.generate('prompt', 'image')
+    get.side_effect = TimeoutError()
+    with pytest.raises(TimeoutError):
+        client.generate('prompt', 'image')
+    assert post.call_count == 2
+
+
+@pytest.mark.parametrize('status, reload', [('ready', None), ('unknown', None),
+                                           ('missing', False), ('partial', True)])
+def test_manual_gpu_recovery(node, status, reload):
+    node.busy = False
+    node._warm_up = Mock()
+    node.ollama.gpu_status.return_value = status
+    node.state = 'ESCAPE'
+    node._check_recovery()
+    node.ollama.gpu_status.assert_not_called()
+    node._recover_gpu()
+    node._warm_up.assert_not_called()
+    node.state = 'MANUAL'
+    node._recover_gpu()
+    if reload is None:
+        node._warm_up.assert_not_called()
+    else:
+        node._warm_up.assert_called_once_with(reload_model=reload)
+
+
+def test_early_recovers_after_failed_startup(node):
+    node.ollama.warm_up.side_effect = TimeoutError()
+    node._warm_up()
+    node.early_think_s = 3
+    node._early_ask = lambda early: early['done'].set()
+    node._start_early(node.cycle)
+    assert node.early['done'].wait(1)
