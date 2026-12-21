@@ -1,7 +1,7 @@
 import random
 
-from chair_voice.core import (Planner, VoiceConfig, choose_feature, clean_line, crop_box, is_broken, normalize_feature,
-                              normalize_top,
+from chair_voice.core import (Planner, Snapshot, SnapshotKeeper, VoiceConfig, choose_feature, clean_line, crop_box,
+                              is_broken, look_score, normalize_feature, normalize_top,
                               head_from_english, held_from_english, normalize_held, parse_words)
 
 
@@ -112,3 +112,43 @@ def test_head_from_english():
     assert head_from_english('Red baseball cap', w) == '赤いキャップ' and head_from_english('Helmet, black', w) == '黒いヘルメット'
     assert head_from_english('gray beanie', w) == 'グレーのニット帽' and head_from_english('cap', w) == 'キャップ'
     assert head_from_english('nothing', w) == '' and head_from_english('Blue pacifier', w) == ''
+
+
+def test_look_score():
+    xs, ys, sc = [100.0] * 17, [100.0] * 17, [0.9] * 17
+    assert look_score(xs, ys, sc, 480, 640) == 7
+    back = sc.copy()
+    back[0] = back[1] = back[2] = 0.1     # 後ろ向き（顔が見えない）
+    assert look_score(xs, ys, back, 480, 640) == 4
+    ys[0] = -5.0                          # 鼻が画像の外
+    assert look_score(xs, ys, sc, 480, 640) == 6
+
+
+def _snap(t, score, track_id=1):
+    return Snapshot(t, b'%d' % int(t * 10), (0, 0, 1, 1), (480, 640), track_id, score)
+
+
+def test_snapshot_keeper_prefers_visible_then_new():
+    k = SnapshotKeeper(keep_s=8.0, every_s=0.3)
+    assert k.best(0.0) is None
+    for t, score in ((1.0, 7), (3.0, 7), (5.0, 4), (6.0, 4)):   # 正面で近づき，後ろを向いた
+        k.add(_snap(t, score))
+    assert k.best(6.1, 1).t == 3.0
+    assert k.best(11.5, 1).t == 6.0       # 正面の画像は古くなった
+    assert k.best(20.0, 1) is None
+
+
+def test_snapshot_keeper_uses_target_person():
+    k = SnapshotKeeper()
+    k.add(_snap(1.0, 7, track_id=1))
+    k.add(_snap(2.0, 4, track_id=2))
+    assert k.best(2.1, 2).track_id == 2   # よく見えていても別の人の画像は使わない
+    assert k.best(2.1, 9).track_id == 2   # 番号が変わったら，いちばん新しい対象の人
+
+
+def test_snapshot_keeper_keeps_better_within_interval():
+    k = SnapshotKeeper(every_s=0.3)
+    k.add(_snap(1.0, 4))
+    k.add(_snap(1.1, 7))
+    k.add(_snap(1.2, 5))
+    assert len(k.items) == 1 and k.items[0].score == 7

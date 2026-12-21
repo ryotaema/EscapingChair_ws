@@ -12,11 +12,13 @@ vlm_mode: feature（既定）は，モデルに目立つ特徴を「色＋名前
 """
 import random
 import re
+from collections import deque
 from dataclasses import dataclass, field
 
 KINDS = {0: 'periodic', 1: 'feint', 2: 'failed_sit', 3: 'robot_lost', 4: 'escaped',
          5: 'greet', 6: 'bye', 7: 'thanks', 8: 'intro',   # 5〜8 は手で出す（R1 / RB を押しながら十字キー）
-         9: 'button', 10: 'button_fixed'}                 # 9・10 は十字キー右・左（自動運転のセリフとは別）
+         9: 'button', 10: 'button_fixed',                 # 9・10 は十字キー右・左（自動運転のセリフとは別）
+         11: 'ready'}                                     # 準備ができて AUTO に入った
 KIND_ROBOT_LOST = 3
 
 NO_PERSON = '人物なし'
@@ -251,6 +253,54 @@ def choose_feature(top: str, held: str, distinct: list, last: str = '', both_rat
     order = [k for i, k in enumerate(order) if vals[k] and k not in order[:i]]
     pick = order[1] if order[0] == last and len(order) > 1 else order[0]
     return pick, vals[pick], ''
+
+
+def look_score(xs, ys, scores, width: int, height: int, min_score: float = 0.3) -> int:
+    """この画像で，その人の特徴（顔まわり・上着）がどれだけ見えているか（0〜7）．COCO 17 点の
+    鼻・両目・両肩・両腰のうち，画像の中にはっきり見えている数．後ろ向きだと顔の 3 点が減る"""
+    return sum(1 for i in (0, 1, 2, 5, 6, 11, 12)
+               if scores[i] >= min_score and 0 <= xs[i] < width and 0 <= ys[i] < height)
+
+
+@dataclass
+class Snapshot:
+    t: float                  # 撮った（受け取った）時刻
+    jpeg: bytes
+    box: tuple                # 人の枠（画像の座標．切り抜く前）
+    size: tuple               # 枠の座標の元になった画像の (幅, 高さ)
+    track_id: int
+    score: int
+
+
+class SnapshotKeeper:
+    """対象の人の画像を少しの間とっておき，逃げ始めたときに，特徴がいちばんよく見えている 1 枚を選ぶ．
+    逃げる直前の人は後ろを向いていて，逃げ終わると遠いか画面の外なので，近づいてきたときの画像を使う"""
+
+    def __init__(self, keep_s: float = 8.0, every_s: float = 0.3):
+        self.keep_s = keep_s
+        self.every_s = every_s
+        self.items = deque()
+
+    def add(self, s: Snapshot):
+        while self.items and s.t - self.items[0].t > self.keep_s:
+            self.items.popleft()
+        last = self.items[-1] if self.items else None
+        if last and last.track_id == s.track_id and s.t - last.t < self.every_s:
+            if s.score > last.score:  # 間隔が短いうちは，よく見えているほうだけ残す
+                s.t = last.t
+                self.items[-1] = s
+            return
+        self.items.append(s)
+
+    def best(self, now: float, track_id=None):
+        """よく見えている順，同じなら新しい順．track_id の人の画像がなければ，いちばん新しい対象の人から選ぶ"""
+        items = [s for s in self.items if now - s.t <= self.keep_s]
+        if not items:
+            return None
+        same = [s for s in items if s.track_id == track_id]
+        if not same:
+            same = [s for s in items if s.track_id == items[-1].track_id]
+        return max(same, key=lambda s: (s.score, s.t))
 
 
 def crop_box(bbox, width: int, height: int, margin: float = 0.25, min_size: int = 64):

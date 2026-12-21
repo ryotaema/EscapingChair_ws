@@ -29,6 +29,7 @@ class TauntKind(IntEnum):
     FAILED_SIT = 2
     ROBOT_LOST = 3
     ESCAPED = 4
+    READY = 11       # 5〜10 は手で出すもの（TauntEvent.msg）
 
 
 @dataclass(frozen=True)

@@ -25,6 +25,7 @@ KIND_LABELS = [
     ('intro', '自己紹介（RB＋左）'),
     ('button_fixed', 'ボタン用（十字キー左）'),
     ('button', 'ボタン用（十字キー右．画像から作れないとき）'),
+    ('ready', '準備ができた（AUTO に入ったとき）'),
     ('periodic', '時々（待っている間）'),
     ('feint', 'フェイントを見破った'),
     ('robot_lost', '座られた'),
@@ -157,4 +158,21 @@ def preview(text, done, url=None):
             done('')
         except Exception as e:  # noqa: BLE001
             done(str(e) or type(e).__name__)
+    threading.Thread(target=run, daemon=True).start()
+
+
+def prepare(texts, done, url=None):
+    """決まったセリフの音声を作ってとっておく（裏で動く）．voice_node の起動がすぐ済み，その間に認識が遅くならない．
+    終わったら done(新しく作った数, エラーの文字列．なければ '') を呼ぶ"""
+    def run():
+        n = 0
+        try:
+            vv = _voicevox(url or voicevox_url())
+            for t in dict.fromkeys(t for t in texts if t.strip()):
+                if not vv.load(t):
+                    vv.save(t)
+                    n += 1
+            done(n, '')
+        except Exception as e:  # noqa: BLE001
+            done(n, str(e) or type(e).__name__)
     threading.Thread(target=run, daemon=True).start()

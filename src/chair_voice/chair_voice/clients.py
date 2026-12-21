@@ -1,5 +1,6 @@
 """Ollama（画像 → セリフ），VOICEVOX（セリフ → 音声），音を鳴らす．ROS に依存しない．"""
 import base64
+import hashlib
 import os
 import shutil
 import subprocess
@@ -10,6 +11,10 @@ import cv2
 import numpy as np
 import requests
 from . import character_voice
+
+# 声の設定（character_voice.py）が変わったら，とっておいた音声を使わないための印
+with open(character_voice.__file__, 'rb') as _f:
+    _VOICE_ID = hashlib.sha1(_f.read()).hexdigest()
 
 
 def decode_jpeg(jpeg: bytes):
@@ -56,19 +61,19 @@ class Ollama:
     def unload(self):
         requests.post(f'{self.url}/api/generate', json={'model': self.model, 'keep_alive': 0}, timeout=30)
 
-    def generate(self, prompt: str, image_b64: str, system=None, **options) -> str:
-        """system: None なら system_prompt．options: num_predict や temperature を変えるとき"""
+    def generate(self, prompt: str, image_b64: str, system=None, timeout_s=None, **options) -> str:
+        """system: None なら system_prompt．timeout_s: この 1 回だけの制限時間．options: num_predict や temperature を変えるとき"""
         r = requests.post(f'{self.url}/api/generate', json={
             'model': self.model, 'system': self.system_prompt if system is None else system, 'prompt': prompt,
             'images': [image_b64], 'stream': False, 'keep_alive': self.keep_alive,
             'options': dict(self.options, **options),
-        }, timeout=self.timeout_s)
+        }, timeout=min(self.timeout_s, timeout_s or self.timeout_s))
         r.raise_for_status()
         return r.json().get('response', '')
 
 class Voicevox:
     def __init__(self, url, speaker=3, speed=1.1, pitch=0.05,
-                 intonation=1.5, timeout_s=15.0):
+                 intonation=1.5, timeout_s=15.0, cache_dir='~/.cache/chair_voice'):
         self.url = url.rstrip('/')
         self.speaker = character_voice.SPEAKER
         self.scales = {
@@ -78,7 +83,41 @@ class Voicevox:
         }
         self.timeout_s = timeout_s
         self.cache = {}
+        self.cache_dir = os.path.expanduser(cache_dir)
         self.lock = threading.Lock()
+
+    def _file(self, text):
+        key = hashlib.sha1(f'{_VOICE_ID}\n{self.speaker}\n{text}'.encode()).hexdigest()
+        return os.path.join(self.cache_dir, key + '.wav')
+
+    def load(self, text: str) -> bool:
+        """前に作ってとってある音声があれば読む（VOICEVOX を使わない）"""
+        with self.lock:
+            if text in self.cache:
+                return True
+        try:
+            with open(self._file(text), 'rb') as f:
+                wav = f.read()
+        except OSError:
+            return False
+        if not wav.startswith(b'RIFF'):
+            return False
+        with self.lock:
+            self.cache[text] = wav
+        return True
+
+    def save(self, text: str):
+        """作った音声をファイルにとっておく（次に起動したとき作り直さない）"""
+        wav = self.synth(text)
+        path = self._file(text)
+        tmp = f'{path}.{os.getpid()}.tmp'
+        try:
+            os.makedirs(self.cache_dir, exist_ok=True)
+            with open(tmp, 'wb') as f:
+                f.write(wav)
+            os.replace(tmp, path)
+        except OSError:
+            pass  # とっておけなくても，しゃべるのには困らない
 
     def synth(self, text: str) -> bytes:
         """セリフ → WAV → キャラクターボイス加工"""

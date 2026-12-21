@@ -9,13 +9,14 @@ from .params import BehaviorParams
 
 # 遷移名 -> 煽りの種類
 TRANSITION_TAUNTS = {
+    "start_auto": TauntKind.READY,
     "feint": TauntKind.FEINT,
     "sit_failed": TauntKind.FAILED_SIT,
     "sit_success": TauntKind.ROBOT_LOST,
     "escaped": TauntKind.ESCAPED,
 }
-# 結果の煽り．逃げ切った直後でも出す（taunt_min_gap_s で間引かない．1 回の逃走で 1 回ずつしか出ない）
-OUTCOME_TAUNTS = {TauntKind.FAILED_SIT, TauntKind.ROBOT_LOST}
+# 結果の煽りと，始めるときの一言．逃げ切った直後でも出す（taunt_min_gap_s で間引かない．1 回の逃走で 1 回ずつしか出ない）
+OUTCOME_TAUNTS = {TauntKind.FAILED_SIT, TauntKind.ROBOT_LOST, TauntKind.READY}
 PERIODIC_STATES = {"SEARCH", "WATCH"}
 
 

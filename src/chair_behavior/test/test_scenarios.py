@@ -191,7 +191,7 @@ def test_confirmed_eject_waits_for_sit_sign_to_continue():
 
 @pytest.mark.parametrize("action", ["walk_away", "stand_still"])
 def test_feint_returns_to_watch_without_eject(action):
-    h = Harness()
+    h = Harness(taunt_min_gap_s=0.0)  # 既定（3 秒）だと，始めの一言の直後のフェイントは言わない
     h.to_wary()
     if action == "walk_away":
         assert h.run(1.0, "far") == "WATCH"
@@ -199,7 +199,7 @@ def test_feint_returns_to_watch_without_eject(action):
         h.run(h.bh.params.wary_timeout_s, "near")
         assert "WATCH" in h.states[-20:]
     assert h.act.ejects == 0
-    assert h.act.taunts == [TauntKind.FEINT]
+    assert h.act.taunts == [TauntKind.READY, TauntKind.FEINT]
 
 
 def test_short_sit_sign_does_not_trigger_escape():
@@ -402,3 +402,15 @@ def test_eject_refused_keeps_cushion_count():
     h.run(0.5, "sit_sign")
     assert "ESCAPE" in h.states
     assert h.act.ejects == 1 and h.bh.ctx.cushions == 2
+
+
+def test_ready_line_every_time_auto_starts():
+    h = Harness()
+    h.run(0.5)
+    assert h.act.taunts == []
+    h.command("auto")
+    assert h.act.taunts == [TauntKind.READY]
+    h.run(1.0)
+    h.command("manual")
+    h.command("auto")          # 座布団を入れ直して再開したときも言う
+    assert h.act.taunts == [TauntKind.READY, TauntKind.READY]

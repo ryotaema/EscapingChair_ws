@@ -11,6 +11,7 @@ uint8 KIND_THANKS=7       # お礼（R1＋右）
 uint8 KIND_INTRO=8        # 自己紹介（R1＋左）
 uint8 KIND_BUTTON=9       # ボタン：画像を見て煽る（十字キー右）
 uint8 KIND_BUTTON_FIXED=10 # ボタン：決まったセリフ（十字キー左）
+uint8 KIND_READY=11       # 準備ができて AUTO に入った（behavior が出す）
 
 std_msgs/Header header
 uint8 kind

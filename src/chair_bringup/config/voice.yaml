@@ -4,7 +4,7 @@
 # vlm_mode: line にすると，templates の代わりに system_prompt と vlm_prompt でセリフを直接作らせる
 # （例文の特徴をまねて，見えていない特徴を言いやすい．比べ方は tools/voice_eval/README.md）．
 #   escaped     逃げ切った          failed_sit  座れずに尻もち      robot_lost  座られてしまった
-#   feint       フェイントを見破った  periodic    待っている間に時々
+#   feint       フェイントを見破った  periodic    待っている間に時々    ready  準備ができて AUTO に入った
 #   手で出すもの（GUI のボタンか，コントローラの R1 / RB を押しながら十字キー）：
 #   greet       あいさつ（上）    bye    お別れ（下）    thanks  お礼（右）    intro   自己紹介（左）
 #   ボタン（GUI のボタンか，コントローラの十字キー．自動運転で言うセリフとは別）：
@@ -18,6 +18,7 @@ voice:
     num_predict: 48
     temperature: 0.7
     ollama_timeout_s: 15.0
+    think_timeout_s: 6.0        # 画像を見てからこの秒数で特徴が取れなければ，決まったセリフにする（逃げ終わってから次に逃げられるまでの約 7 秒より短く）
     vlm_mode: feature          # feature: 特徴だけ答えさせて型に入れる / line: セリフを直接作らせる
     feature_prompt: 画像の人物の上着を「色＋名前」で答えて．10 文字以内．上着だけを書き，ほかは何も書かない．
     # 持ち物は英語で聞いて held_words で日本語にする（日本語で聞くと「なし」ばかりか，持っていない物を答える）．空なら聞かない
@@ -47,6 +48,8 @@ voice:
     image_size: 512            # モデルに見せる画像の長い辺
     crop_margin: 0.25          # 対象の人の枠をこの割合だけ広げて切り抜く（人が見つかっていなければ画像全体）
     image_max_age_s: 1.0
+    snapshot_keep_s: 8.0       # 逃げ始めたとき，この秒数さかのぼって，その人の特徴（顔・上着）がよく見える画像を選ぶ
+    snapshot_max_age_s: 15.0   # 逃げ始めてからこの秒数まで，その画像を使う（escaped と failed_sit．ボタンは今の画像）
     event_max_age_s: 3.0       # 合図からこれ以上経ったら言わない
     max_chars: 40
     save_dir: ""               # 空でなければ，モデルに見せた画像と出力をここに残す（調整用．例 ~/voice_log）
@@ -105,6 +108,7 @@ voice:
       何余裕ぶってんだよ！座れてねぇじゃん！
 
     first_line:
+      ready: ""
       escaped: あー危なかったぁ！
       failed_sit: ""
       robot_lost: ""
@@ -117,6 +121,7 @@ voice:
       button: ""
       button_fixed: ""
     vlm_prompt:                # vlm_mode: line のときだけ使う
+      ready: ""
       escaped: 人間が座ろうとしたが，椅子は逃げ切った．画像の人物をよく観察し，目立つ特徴を使って煽って．
       failed_sit: 人間が座ろうとしたが，椅子が逃げたので尻もちをついた．画像の人物をよく観察し，目立つ特徴を使って煽って．
       robot_lost: ""
@@ -144,6 +149,7 @@ voice:
       failed_sit: ["おい{f}！{h}持ったまま尻もちかよ！"]
       button: ["おい{f}！{h}持ったまま座れると思うなよ！"]
     lines:
+      ready: [準備できたよ！かかってこい！]   # AUTO に入ったとき（GUI の「AUTO 開始」なら，座布団を押し上げ終わってから）
       escaped: [ざーんねん，座れませーん！, 椅子相手に負けてんじゃん！, もう諦めたらぁ？]
       failed_sit: [おっと，床に座っちゃったねぇ！, 尻もちおつかれさまでーす！]
       robot_lost: [くそっ，座られた……, 重い！どいてくれよぉ！]

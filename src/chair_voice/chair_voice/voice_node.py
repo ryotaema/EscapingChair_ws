@@ -3,10 +3,14 @@
   入力   voice/taunt（TauntEvent）              いつ何を言うか（behavior が出す）
          front_camera/image_raw/compressed      カメラの画像（perception と同じカメラを，トピックでもらう）
          perception/detections                  人の枠（あれば，対象の人だけ切り抜いてモデルに見せる）
+         behavior/state                         逃げ始めたときに画像をとっておく
   出力   音（paplay か aplay），voice/said（String．言ったセリフ）
 
 種類ごとに言うことは voice.yaml で決める（core.py の説明）．逃げ切ったとき（escaped）は
 「あー危なかったぁ！」を先に鳴らしながら，画像を Ollama（Qwen2.5-VL）に見せて，その人に合わせた煽りを作る．
+画像は，逃げ始めたとき（behavior/state が ESCAPE になったとき）に，それまでの数秒から特徴がよく見える 1 枚を選んで
+とっておき，逃げ終わってから見せる（逃げる処理と重ならないように．逃げ終わった後は人が遠いか，写っていない）．
+think_timeout_s までに特徴が取れなければ，決まったセリフにする．
 しゃべっている間に来た合図は捨てる．ただし「座られた」（robot_lost）は，言いかけをやめてそちらを言う．
 """
 import base64
@@ -14,10 +18,11 @@ import json
 import os
 import threading
 import time
+from collections import deque
 
 import rclpy
 from rclpy.executors import ExternalShutdownException
-from chair_interfaces.msg import PersonDetections, TauntEvent
+from chair_interfaces.msg import PersonDetections, RobotState, TauntEvent
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import qos_profile_sensor_data
@@ -25,8 +30,11 @@ from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 
 from .clients import Ollama, Player, Voicevox, decode_jpeg, find_player, prepare_image
-from .core import (KIND_ROBOT_LOST, KINDS, Planner, VoiceConfig, choose_feature, clean_line, crop_box,
-                   head_from_english, held_from_english, is_broken, normalize_top, parse_words)
+from .core import (KIND_ROBOT_LOST, KINDS, Planner, Snapshot, SnapshotKeeper, VoiceConfig, choose_feature, clean_line,
+                   crop_box, head_from_english, held_from_english, is_broken, look_score, normalize_top, parse_words)
+
+SNAPSHOT_KINDS = ('escaped', 'failed_sit')    # 逃げ始めたときの画像を使う種類（ボタンは今の画像）
+ESCAPE_NEAR = ('WATCH', 'WARY', 'ESCAPE')     # この間は音声の作り置きを休む（CPU を認識に使い，逃げるのを遅らせない）
 
 
 class VoiceNode(Node):
@@ -61,6 +69,8 @@ class VoiceNode(Node):
         self.crop_margin = p('crop_margin', 0.25).value
         self.image_max_age_s = p('image_max_age_s', 1.0).value
         self.event_max_age_s = p('event_max_age_s', 3.0).value
+        self.think_timeout_s = p('think_timeout_s', 6.0).value
+        self.snapshot_max_age_s = p('snapshot_max_age_s', 15.0).value
         self.broken = 0          # モデルの出力が続けて壊れた回数
         self.reloading = False
         self.save_dir = os.path.expanduser(p('save_dir', '').value)
@@ -80,16 +90,21 @@ class VoiceNode(Node):
         self.pending = None      # (kind, 受け取った時刻)
         self.busy = False
         self.cancel = False
+        self.thinking = False    # 画像をモデルに見せている間
+        self.state = ''          # behavior の状態
+        self.keeper = SnapshotKeeper(p('snapshot_keep_s', 8.0).value)
+        self.snapshot = None     # (Snapshot, 逃げ始めた時刻)
+        self.frames = deque(maxlen=30)  # (stamp, jpeg)．人の枠は少し遅れて届くので，同じ時刻の画像と組にする
         self.image = None        # (jpeg, 受け取った時刻)
         self.dets = None         # (PersonDetections, 受け取った時刻)
         self.said_pub = self.create_publisher(String, 'voice/said', 10)
         self.create_subscription(TauntEvent, 'voice/taunt', self._on_taunt, 10)
         self.create_subscription(CompressedImage, p('image_topic', 'front_camera/image_raw/compressed').value,
-                                 lambda m: setattr(self, 'image', (bytes(m.data), time.monotonic())),
-                                 qos_profile_sensor_data)
-        self.create_subscription(PersonDetections, 'perception/detections',
-                                 lambda m: setattr(self, 'dets', (m, time.monotonic())), 10)
+                                 self._on_image, qos_profile_sensor_data)
+        self.create_subscription(PersonDetections, 'perception/detections', self._on_dets, 10)
+        self.create_subscription(RobotState, 'behavior/state', self._on_state, 10)
         threading.Thread(target=self._prepare, daemon=True).start()
+        threading.Thread(target=self._warm_up, daemon=True).start()
         threading.Thread(target=self._worker, daemon=True).start()
         self.get_logger().info(f'Ollama {self.ollama.url}（{self.ollama.model}），VOICEVOX {self.voicevox.url}，'
                                f'再生 {" ".join(self.player.cmd)}，画像を見る: {self.use_vlm}')
@@ -97,21 +112,62 @@ class VoiceNode(Node):
     # ---- 起動時の準備 ----
     def _prepare(self):
         cfg = self.planner.cfg
-        fixed = {s for s in cfg.first_line.values() if s} | {s for v in cfg.lines.values() for s in v if s}
+        fixed = list(dict.fromkeys([s for s in cfg.first_line.values() if s] +
+                                   [s for v in cfg.lines.values() for s in v if s]))
         t = time.monotonic()
         try:
-            for s in fixed:
-                self.voicevox.synth(s)
-            self.get_logger().info(f'決まったセリフ {len(fixed)} 個の音声を作った（{time.monotonic() - t:.1f} 秒）')
+            todo = [s for s in fixed if not self.voicevox.load(s)]
+            for s in todo:
+                while self.state in ESCAPE_NEAR and rclpy.ok():
+                    time.sleep(0.2)
+                self.voicevox.save(s)
+            self.get_logger().info(f'決まったセリフ {len(fixed)} 個の音声を用意した（新しく作ったのは {len(todo)} 個．'
+                                   f'{time.monotonic() - t:.1f} 秒）')
         except Exception as e:  # noqa: BLE001
             self.get_logger().error(f'VOICEVOX につながらない（{self.voicevox.url}）: {e}')
-        if self.use_vlm and any(cfg.vlm_prompt.values()):
+
+    def _warm_up(self):
+        if self.use_vlm and any(self.planner.cfg.vlm_prompt.values()):
             t = time.monotonic()
             try:
                 self.ollama.warm_up()
                 self.get_logger().info(f'{self.ollama.model} を読み込んだ（{time.monotonic() - t:.1f} 秒）')
             except Exception as e:  # noqa: BLE001
                 self.get_logger().error(f'Ollama につながらない（{self.ollama.url}）: {e}')
+
+    # ---- 画像をとっておく ----
+    def _on_image(self, m):
+        jpeg = bytes(m.data)
+        self.image = (jpeg, time.monotonic())
+        self.frames.append(((m.header.stamp.sec, m.header.stamp.nanosec), jpeg))
+
+    def _on_dets(self, m):
+        now = time.monotonic()
+        self.dets = (m, now)
+        if not self.use_vlm or not 0 <= m.target_index < len(m.people) or not m.image_width or not m.image_height:
+            return
+        stamp = (m.header.stamp.sec, m.header.stamp.nanosec)
+        jpeg = next((j for s, j in reversed(self.frames) if s == stamp), None)
+        if jpeg is None:
+            return
+        d = m.people[m.target_index]
+        size = (m.image_width, m.image_height)
+        self.keeper.add(Snapshot(now, jpeg, (d.bbox_x_min, d.bbox_y_min, d.bbox_x_max, d.bbox_y_max), size, d.track_id,
+                                 look_score(d.keypoints[0::2], d.keypoints[1::2], d.scores, *size)))
+
+    def _on_state(self, m):
+        before, self.state = self.state, m.state
+        if m.state != 'ESCAPE' or before == 'ESCAPE':
+            return
+        now = time.monotonic()
+        dets, target = self.dets, None
+        if dets and now - dets[1] <= self.image_max_age_s and 0 <= dets[0].target_index < len(dets[0].people):
+            target = dets[0].people[dets[0].target_index].track_id
+        best = self.keeper.best(now, target)
+        self.snapshot = (best, now) if best else None
+        with self.lock:
+            if self.thinking:  # また逃げ始めた → 前の人のセリフを考えるのはやめる
+                self.cancel = True
 
     # ---- 合図 ----
     def _on_taunt(self, msg: TauntEvent):
@@ -172,28 +228,71 @@ class VoiceNode(Node):
         self._report(self.player.wait())
         self.get_logger().info(f'{plan.kind}: 合図から言い終わるまで {time.monotonic() - t0:.1f} 秒')
 
-    def _look_and_think(self, plan) -> str:
-        image = self.image
+    def _pick_image(self, kind):
+        """モデルに見せる画像 → (画像, 人の枠, 何の画像か)．なければ None"""
         now = time.monotonic()
+        if kind in SNAPSHOT_KINDS and self.snapshot and now - self.snapshot[1] <= self.snapshot_max_age_s:
+            s, t = self.snapshot
+            img = decode_jpeg(s.jpeg)
+            h, w = img.shape[:2]
+            sx, sy = w / s.size[0], h / s.size[1]
+            self.target_id = s.track_id
+            box = crop_box((s.box[0] * sx, s.box[1] * sy, s.box[2] * sx, s.box[3] * sy), w, h, self.crop_margin)
+            return img, box, f'逃げ始める {t - s.t:.1f} 秒前の画像（見えている点 {s.score}/7）'
+        image = self.image
         if image is None or now - image[1] > self.image_max_age_s:
-            self.get_logger().warn('カメラの画像が来ていないので，決まったセリフにする')
-            return ''
+            return None
+        img = decode_jpeg(image[0])
+        return img, self._target_box(img.shape[1], img.shape[0]), '今の画像'
+
+    def _ask(self, plan, shown, deadline, out):
+        """モデルに聞く（別のスレッド）．答えは取れた順に out に入れる"""
+        def ask(key, prompt, **kw):
+            left = deadline - time.monotonic()
+            if left > 0.05 and not out['stop']:
+                out[key] = self.ollama.generate(prompt, shown, timeout_s=left, **kw)
+        try:
+            if self.vlm_mode == 'feature':  # 特徴だけを答えさせる（system は使わない．短く，temperature 0 で毎回同じ答えに）
+                ask('top', self.feature_prompt, system='', num_predict=16, temperature=0.0)
+                if self.held_prompt:  # 2 回目からは同じ画像なので，画像の処理が使い回されて速い
+                    ask('held', self.held_prompt, system='', num_predict=8, temperature=0.0)
+                if self.head_prompt:
+                    ask('head', self.head_prompt, system='', num_predict=10, temperature=0.0)
+            else:
+                ask('top', plan.vlm_prompt)
+        except Exception as e:  # noqa: BLE001
+            out['error'] = e
+
+    def _look_and_think(self, plan) -> str:
         t = time.monotonic()
         try:
-            img = decode_jpeg(image[0])
-            box = self._target_box(img.shape[1], img.shape[0])
+            picked = self._pick_image(plan.kind)
+            if picked is None:
+                self.get_logger().warn('カメラの画像が来ていないので，決まったセリフにする')
+                return ''
+            img, box, which = picked
             shown = prepare_image(img, box, self.image_size)
-            if self.vlm_mode == 'feature':  # 特徴だけを答えさせる（system は使わない．短く，temperature 0 で毎回同じ答えに）
-                raw = self.ollama.generate(self.feature_prompt, shown, system='', num_predict=16, temperature=0.0)
-                raw_held = raw_head = ''
-                if self.held_prompt:  # 2 回目からは同じ画像なので，画像の処理が使い回されて速い
-                    raw_held = self.ollama.generate(self.held_prompt, shown, system='', num_predict=8, temperature=0.0)
-                if self.head_prompt:
-                    raw_head = self.ollama.generate(self.head_prompt, shown, system='', num_predict=10, temperature=0.0)
-            else:
-                raw = self.ollama.generate(plan.vlm_prompt, shown)
         except Exception as e:  # noqa: BLE001
-            self.get_logger().error(f'Ollama で作れなかったので，決まったセリフにする: {e}')
+            self.get_logger().error(f'画像を用意できないので，決まったセリフにする: {e}')
+            return ''
+        out = {'top': '', 'held': '', 'head': '', 'error': None, 'stop': False}
+        deadline = t + self.think_timeout_s
+        th = threading.Thread(target=self._ask, args=(plan, shown, deadline, out), daemon=True)
+        with self.lock:
+            self.thinking = True
+        th.start()
+        while th.is_alive() and not self.cancel and time.monotonic() < deadline:
+            th.join(0.05)
+        with self.lock:
+            self.thinking = False
+        out['stop'] = True
+        if self.cancel:
+            return ''
+        raw, raw_held, raw_head = out['top'], out['held'], out['head']
+        if not raw:  # 上着だけでも取れていれば使う
+            late = time.monotonic() >= deadline
+            self.get_logger().warn(f'{self.think_timeout_s:.0f} 秒で間に合わなかったので，決まったセリフにする' if late else
+                                   f'Ollama で作れなかったので，決まったセリフにする: {out["error"]}')
             return ''
         sec = time.monotonic() - t
         broken = is_broken(raw)
@@ -204,7 +303,7 @@ class VoiceNode(Node):
         else:
             text = clean_line(raw, self.planner.cfg.max_chars)
         self.get_logger().info(f'{self.ollama.model}: {sec:.1f} 秒，'
-                               f'{"人だけ切り抜き" if box else "画像全体"}，出力「{raw.strip()}」')
+                               f'{which}，{"人だけ切り抜き" if box else "画像全体"}，出力「{raw.strip()}」')
         if self.save_dir:
             self._save(plan.kind, img, shown, box, sec, raw, text)
         self.broken = self.broken + 1 if broken else 0

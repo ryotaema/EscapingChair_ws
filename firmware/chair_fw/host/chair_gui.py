@@ -57,7 +57,7 @@ POSTURES = ['不明', '立つ', 'しゃがむ', '座る', '床に座る']   # Pe
 INTENTS = ['-', '近づく', 'SIT_SIGN']                        # PersonState.INTENT_*
 FACINGS = {'?': '不明', 'FRONT': '正面', 'BACK': '後ろ', 'SIDE': '横'}  # chair_perception の classify.FACING_NAMES
 VOICE_KINDS = (('ボタン用（画像を見て煽る）', 9), ('ボタン用（決まったセリフ）', 10), ('逃げ切った（画像を見て煽る）', 4), ('尻もち（画像を見て煽る）', 2), ('座られた', 3), ('フェイント', 1), ('時々', 0),
-               ('あいさつ', 5), ('お別れ', 6), ('お礼', 7), ('自己紹介', 8))
+               ('あいさつ', 5), ('お別れ', 6), ('お礼', 7), ('自己紹介', 8), ('準備できた', 11))
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
 HW_CUSHION = ['cushions_per_load']
 HW_HEIGHTS = 'cushion_heights_ms'   # 残り 1 枚, 2 枚, … の高さ（枚数ごとの欄．HW_KEYS とは別に読み書きする）
@@ -1359,6 +1359,11 @@ class App:
         msg = 'voice.yaml に保存した．しゃべっている voice_node には，起動し直すと効く'
         self._lines_set_status(msg)
         self.logline(msg)
+        if self.auto:  # 自動運転中に作ると，認識が遅くなって逃げるのが遅れる
+            return
+        self._lines_set_status(msg + '．音声を作っています…')
+        voice_lines.prepare([t for v in self.lines_data.values() for t in v],
+                            lambda n, err: self.lines_q.put((None, (n, err))))
 
     def lines_preview(self):
         text = self._lines_entry() if self.lines_text.get().strip() else ''
@@ -1375,6 +1380,11 @@ class App:
         try:
             while True:
                 text, err = self.lines_q.get_nowait()
+                if text is None:  # 保存したときの音声作り
+                    n, err = err
+                    self._lines_set_status(f'保存した．音声は作れなかった（次に voice_node を起動したとき作る）: {err}' if err else
+                                           f'保存した．音声も用意した（新しく作ったのは {n} 個）．voice_node を起動し直すと効く')
+                    continue
                 self._lines_set_status(f'VOICEVOX で鳴らせない: {err}' if err else f'鳴らした: {text}')
         except queue.Empty:
             pass
