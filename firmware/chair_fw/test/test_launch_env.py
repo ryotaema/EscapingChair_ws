@@ -1,4 +1,4 @@
-"""GUI から ROS を起動するときの ONNX Runtime の探索順を確認する。"""
+"""GUI から ROS を起動するときの音声設定と ONNX Runtime の探索順を確認する。"""
 import os
 from pathlib import Path
 import runpy
@@ -6,6 +6,14 @@ import runpy
 import pytest
 
 launch_env = runpy.run_path(str(Path(__file__).parents[1] / 'host' / 'auto_run.py'))['launch_env']
+
+
+def test_gui_windows_audio(monkeypatch):
+    monkeypatch.delenv('CHAIR_WINDOWS_AUDIO', raising=False)
+    assert launch_env()['CHAIR_WINDOWS_AUDIO'] == '1'
+    assert 'CHAIR_WINDOWS_AUDIO' not in os.environ
+    monkeypatch.setenv('CHAIR_WINDOWS_AUDIO', '0')
+    assert launch_env()['CHAIR_WINDOWS_AUDIO'] == '0'
 
 
 @pytest.mark.parametrize('enabled,driver,provider', [
