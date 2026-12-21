@@ -3,6 +3,25 @@
 set -euo pipefail
 root_cmd=(wsl.exe -d "${WSL_DISTRO_NAME:?}" -u root --exec)
 unit=chair-f310.service
+# USB をつなぎ直しても xboxdrv が古い仮想パッドを残すことがある。
+if systemctl is-active --quiet "$unit"; then
+    pid=$(systemctl show "$unit" -p MainPID --value)
+    previous=$(journalctl -b -u "$unit" "_PID=$pid" -o cat --no-pager |
+        awk '/USB Path:/ { path=$NF } END { print path }')
+    current=$(lsusb -d 046d:c21d | awk '{ print $2 ":" substr($4,1,3) }')
+    if [[ ! $current =~ ^[0-9]{3}:[0-9]{3}$ ]]; then
+        echo 'Expected exactly one USB F310 in XInput mode' >&2
+        exit 1
+    fi
+    if [[ -n $previous && $previous != "$current" ]]; then
+        if [[ -e /dev/chair_mcu ]] && fuser -s /dev/chair_mcu; then
+            echo 'F310 reconnected. Close chair_gui and stop ROS before retrying.' >&2
+            exit 1
+        fi
+        echo "F310 USB path changed ($previous -> $current), restarting xboxdrv"
+        "${root_cmd[@]}" /usr/bin/systemctl restart "$unit"
+    fi
+fi
 if ! systemctl is-active --quiet "$unit"; then
     "${root_cmd[@]}" /usr/bin/systemd-run --collect --unit="$unit" \
         /usr/bin/xboxdrv --device-by-id 046d:c21d --type xbox360 \
