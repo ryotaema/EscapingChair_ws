@@ -1,0 +1,117 @@
+"""ROSメッセージを使うが、実機・モデル・音声出力は不要。"""
+import threading
+import time
+from unittest.mock import Mock
+
+import pytest
+
+pytest.importorskip('chair_interfaces.msg')
+from chair_interfaces.msg import PersonDetection, PersonDetections, RobotState
+from sensor_msgs.msg import CompressedImage
+
+from chair_voice import voice_node as voice
+from chair_voice.core import Plan
+
+
+def frame(n):
+    img = CompressedImage(data=[n])
+    img.header.stamp.sec = n
+    person = PersonDetection(track_id=1, scores=[n / 10.] * 17,
+                             bbox_x_min=15., bbox_x_max=85., bbox_y_min=10., bbox_y_max=90.)
+    det = PersonDetections(header=img.header, people=[person], target_index=0,
+                           image_width=100, image_height=100)
+    return img, det
+
+
+@pytest.fixture
+def node(monkeypatch):
+    n = voice.VoiceNode.__new__(voice.VoiceNode)
+    n.frames = voice.deque(maxlen=30)
+    n.keeper = voice.SnapshotKeeper(8)
+    n.snapshot = None
+    n.thinking = False
+    n.think_timeout_s = 6
+    n.lock = threading.Condition()
+    n.once = n.use_vlm = True
+    n.cancel = n.reloading = False
+    n.cycle = n.broken = 0
+    n.state = n.save_dir = ''
+    n.image = n.image_sub = n.capture = None
+    n.image_max_age_s = 1
+    n.image_size = 512
+    n.crop_margin = .2
+    n.vlm_mode = 'feature'
+    n.single_prompt = n.feature_prompt = n.held_prompt = n.head_prompt = 'test'
+    n.head_words = n.held_words = {}
+    n._images = n.get_logger = Mock()
+    n.player, n.planner, n.ollama = Mock(), Mock(), Mock()
+    n._say = Mock()
+    n._fill = Mock(return_value='test')
+    n.ollama.generate.return_value = '{"top":"赤い服"}'
+    monkeypatch.setattr(voice, 'decode_jpeg', Mock(return_value=Mock(shape=(100, 100))))
+    monkeypatch.setattr(voice, 'prepare_image', Mock(return_value='image'))
+    return n
+
+
+def speak(n, kind='escaped'):
+    n.planner.plan.return_value = Plan(kind, templates=True, fallback='fixed')
+    n._speak(4, time.monotonic(), n.cycle)
+
+
+@pytest.mark.parametrize('once, calls, chosen', [(False, 3, 2), (True, 1, 8)])
+def test_compare(node, once, calls, chosen):
+    node.once = once
+    if once:
+        node._on_state(RobotState(state='WARY'))
+    for i in (1, 8, 3, 4, 2):
+        image, det = frame(i)
+        node._on_dets(det)
+        node._on_image(image)
+    if once:
+        node._on_state(RobotState(state='ESCAPE'))
+        node.ollama.generate.assert_not_called()
+        node._on_state(RobotState(state='OBSERVE'))
+    speak(node)
+    voice.decode_jpeg.assert_called_once_with(bytes([chosen]))
+    assert node.ollama.generate.call_count == calls
+    if once:
+        speak(node, 'failed_sit')
+        speak(node)
+        assert node.ollama.generate.call_count == 1
+
+
+def test_abort_and_direct_escape(node):
+    node._on_state(RobotState(state='WARY'))
+    img, det = frame(8)
+    node._on_image(img)
+    node._on_dets(det)
+    node._on_state(RobotState(state='WATCH'))
+    assert node.capture is None
+    node._on_state(RobotState(state='ESCAPE'))
+    img, det = frame(2)
+    node._on_image(img)
+    node._on_dets(frame(3)[1])
+    assert node.capture.best is None
+    node._on_dets(det)
+    node._on_state(RobotState(state='OBSERVE'))
+    node.ollama.generate.return_value = 'invalid'
+    speak(node)
+    voice.decode_jpeg.assert_called_once_with(bytes([2]))
+    node._say.assert_called_once_with('fixed', node.cycle)
+
+
+def test_next_approach_discards_old_answer(node):
+    node._on_state(RobotState(state='ESCAPE'))
+    img, det = frame(4)
+    node._on_image(img)
+    node._on_dets(det)
+    node._on_state(RobotState(state='OBSERVE'))
+
+    def delayed(*args, **kwargs):
+        node._on_state(RobotState(state='WARY'))
+        return '{"held":"phone"}'
+
+    node.ollama.generate.side_effect = delayed
+    speak(node)
+    node._say.assert_not_called()
+    assert node.capture.best is None

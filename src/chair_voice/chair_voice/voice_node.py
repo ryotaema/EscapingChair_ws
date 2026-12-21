@@ -29,6 +29,7 @@ from rclpy.qos import qos_profile_sensor_data
 from sensor_msgs.msg import CompressedImage
 from std_msgs.msg import String
 
+from .capture import Capture
 from .clients import Ollama, Player, Voicevox, decode_jpeg, find_player, prepare_image
 from .core import (KIND_ROBOT_LOST, KINDS, Planner, Snapshot, SnapshotKeeper, VoiceConfig, choose_feature, clean_line,
                    crop_box, head_from_english, held_from_english, is_broken, look_score, normalize_top, parse_words)
@@ -87,7 +88,7 @@ class VoiceNode(Node):
         self.player = Player(find_player(p('player', '').value))
 
         self.lock = threading.Condition()
-        self.pending = None      # (kind, 受け取った時刻)
+        self.pending = None      # (kind, 受け取った時刻, 接近番号)
         self.busy = False
         self.cancel = False
         self.thinking = False    # 画像をモデルに見せている間
@@ -99,10 +100,18 @@ class VoiceNode(Node):
         self.dets = None         # (PersonDetections, 受け取った時刻)
         self.said_pub = self.create_publisher(String, 'voice/said', 10)
         self.create_subscription(TauntEvent, 'voice/taunt', self._on_taunt, 10)
-        self.create_subscription(CompressedImage, p('image_topic', 'front_camera/image_raw/compressed').value,
-                                 self._on_image, qos_profile_sensor_data)
-        self.create_subscription(PersonDetections, 'perception/detections', self._on_dets, 10)
+        self.once = p('once_per_escape', False).value
+        self.single_prompt = text('single_prompt')
+        self.cycle = 0
+        self.capture = None
+        self.image_sub = None
+        self.image_topic = p('image_topic', 'front_camera/image_raw/compressed').value
+        if self.use_vlm:
+            self.create_subscription(PersonDetections, 'perception/detections', self._on_dets, 10)
+            if not self.once:
+                self._images(True)
         self.create_subscription(RobotState, 'behavior/state', self._on_state, 10)
+        self.get_logger().info(f'once_per_escape={self.once}')
         threading.Thread(target=self._prepare, daemon=True).start()
         threading.Thread(target=self._warm_up, daemon=True).start()
         threading.Thread(target=self._worker, daemon=True).start()
@@ -136,12 +145,12 @@ class VoiceNode(Node):
                 self.get_logger().error(f'Ollama につながらない（{self.ollama.url}）: {e}')
 
     # ---- 画像をとっておく ----
-    def _on_image(self, m):
+    def _continuous_image(self, m):
         jpeg = bytes(m.data)
         self.image = (jpeg, time.monotonic())
         self.frames.append(((m.header.stamp.sec, m.header.stamp.nanosec), jpeg))
 
-    def _on_dets(self, m):
+    def _continuous_dets(self, m):
         now = time.monotonic()
         self.dets = (m, now)
         if not self.use_vlm or not 0 <= m.target_index < len(m.people) or not m.image_width or not m.image_height:
@@ -155,7 +164,7 @@ class VoiceNode(Node):
         self.keeper.add(Snapshot(now, jpeg, (d.bbox_x_min, d.bbox_y_min, d.bbox_x_max, d.bbox_y_max), size, d.track_id,
                                  look_score(d.keypoints[0::2], d.keypoints[1::2], d.scores, *size)))
 
-    def _on_state(self, m):
+    def _continuous_state(self, m):
         before, self.state = self.state, m.state
         if m.state != 'ESCAPE' or before == 'ESCAPE':
             return
@@ -170,6 +179,82 @@ class VoiceNode(Node):
                 self.cancel = True
 
     # ---- 合図 ----
+    def _images(self, enabled):
+        if enabled and self.image_sub is None:
+            self.image_sub = self.create_subscription(
+                CompressedImage, self.image_topic, self._on_image, qos_profile_sensor_data)
+        elif not enabled and self.image_sub is not None:
+            self.destroy_subscription(self.image_sub)
+            self.image_sub = None
+
+    def _on_state(self, msg):
+        if not self.once or not self.use_vlm:
+            return self._continuous_state(msg)
+        with self.lock:
+            if self.state == msg.state:
+                return
+            prev, self.state = self.state, msg.state
+            if self.thinking and self.state in ('WARY', 'ESCAPE'):
+                self.cancel = True
+            if self.state == 'WARY' or (self.state == 'ESCAPE' and prev != 'WARY'):
+                self.cycle += 1
+                self.capture = Capture()
+                self._images(True)
+            elif self.state == 'ESCAPE' and self.capture and self.capture.best:
+                # 接近時の画像があれば、後退中はもう画像を要求しない。
+                self._images(False)
+            elif self.state not in ('WARY', 'ESCAPE'):
+                self._images(False)
+                if self.state != 'OBSERVE' or prev != 'ESCAPE':
+                    self.capture = None
+            self.lock.notify_all()
+
+    def _on_dets(self, msg):
+        if not self.once:
+            return self._continuous_dets(msg)
+        self.dets = (msg, time.monotonic())
+        if self.capture is not None:
+            self._candidate(msg, False)
+
+    def _on_image(self, msg):
+        if not self.once:
+            return self._continuous_image(msg)
+        if self.capture is not None and self.state in ('WARY', 'ESCAPE'):
+            self._candidate(msg, True)
+        else:
+            with self.lock:
+                self.image = (bytes(msg.data), time.monotonic())
+                if self.once:
+                    self._images(False)
+                    self.lock.notify_all()
+
+    def _candidate(self, msg, image):
+        with self.lock:
+            if self.capture is None or self.state not in ('WARY', 'ESCAPE'):
+                return
+            self.capture.add(msg, image, time.monotonic(), self.image_max_age_s)
+            if self.capture.count >= 5 or (self.state == 'ESCAPE' and self.capture.best):
+                self._images(False)
+
+    def _snapshot(self, kind, cycle):
+        # taunt と state は別トピック。順序が逆でも音声ワーカーだけが待つ。
+        with self.lock:
+            if kind == 'button':
+                if self.state in ('WARY', 'ESCAPE'):
+                    return None
+                self.lock.wait_for(lambda: self.image is not None or cycle != self.cycle, timeout=1)
+                if cycle == self.cycle and self.image:
+                    return self.image, self.dets
+                return None
+            if kind != 'escaped':
+                return None
+            self.lock.wait_for(lambda: self.state != 'ESCAPE' or cycle != self.cycle, timeout=.5)
+            if cycle != self.cycle or self.state != 'OBSERVE' or self.capture is None:
+                return None
+            capture, self.capture = self.capture, None
+            self.get_logger().info(f'後退 #{cycle} 候補 {capture.count} 枚')
+            return capture.best
+
     def _on_taunt(self, msg: TauntEvent):
         name = KINDS.get(msg.kind, f'不明 {msg.kind}')
         with self.lock:
@@ -179,7 +264,10 @@ class VoiceNode(Node):
             if self.busy:
                 self.cancel = True
                 self.player.interrupt()
-            self.pending = (msg.kind, time.monotonic())
+            if self.once and self.use_vlm and KINDS.get(msg.kind) == 'button' and self.state not in ('WARY', 'ESCAPE'):
+                self.image = None
+                self._images(True)
+            self.pending = (msg.kind, time.monotonic(), self.cycle)
             self.lock.notify()
 
     def _worker(self):
@@ -187,11 +275,11 @@ class VoiceNode(Node):
             with self.lock:
                 while self.pending is None:
                     self.lock.wait()
-                kind, t = self.pending
+                kind, t, cycle = self.pending
                 self.pending, self.busy, self.cancel = None, True, False
             try:
                 if time.monotonic() - t <= self.event_max_age_s:
-                    self._speak(kind, t)
+                    self._speak(kind, t, cycle)
             except Exception as e:  # noqa: BLE001
                 self.get_logger().error(f'しゃべれなかった: {e}')
             finally:
@@ -200,11 +288,11 @@ class VoiceNode(Node):
                     self.busy = False
 
     # ---- しゃべる ----
-    def _say(self, text):
+    def _say(self, text, cycle):
         """前のセリフが終わってから鳴らし始める（終わるのは待たない）"""
         wav = self.voicevox.synth(text)
         self._report(self.player.wait())
-        if self.cancel:
+        if self.cancel or (self.once and cycle != self.cycle):
             return
         self.player.start(wav)
         self.said_pub.publish(String(data=text))
@@ -214,17 +302,25 @@ class VoiceNode(Node):
         if err:
             self.get_logger().error(f'音を鳴らせない: {err}')
 
-    def _speak(self, kind, t0):
+    def _speak(self, kind, t0, cycle):
         plan = self.planner.plan(kind)
+        snapshot = self._snapshot(plan.kind, cycle) if self.once and self.use_vlm else None
+        if self.once and cycle != self.cycle:
+            return
         if plan.first_line:
-            self._say(plan.first_line)
+            self._say(plan.first_line, cycle)
         text = ''
         looks = plan.templates if self.vlm_mode == 'feature' else bool(plan.vlm_prompt)
         if looks and self.use_vlm and not self.reloading:
-            text = self._look_and_think(plan)
+            if not self.once or snapshot:
+                text = self._look_and_think(plan, snapshot, cycle)
+            else:
+                self.get_logger().info(f'{plan.kind} once=True Ollama=0 回（定型セリフ）')
+        if self.once and cycle != self.cycle:
+            return
         text = text or plan.fallback
         if text and not self.cancel:
-            self._say(text)
+            self._say(text, cycle)
         self._report(self.player.wait())
         self.get_logger().info(f'{plan.kind}: 合図から言い終わるまで {time.monotonic() - t0:.1f} 秒')
 
@@ -243,16 +339,26 @@ class VoiceNode(Node):
         if image is None or now - image[1] > self.image_max_age_s:
             return None
         img = decode_jpeg(image[0])
-        return img, self._target_box(img.shape[1], img.shape[0]), '今の画像'
+        return img, self._target_box(img.shape[1], img.shape[0], self.dets, False), '今の画像'
 
     def _ask(self, plan, shown, deadline, out):
         """モデルに聞く（別のスレッド）．答えは取れた順に out に入れる"""
         def ask(key, prompt, **kw):
             left = deadline - time.monotonic()
             if left > 0.05 and not out['stop']:
+                out['calls'] += 1
                 out[key] = self.ollama.generate(prompt, shown, timeout_s=left, **kw)
         try:
-            if self.vlm_mode == 'feature':  # 特徴だけを答えさせる（system は使わない．短く，temperature 0 で毎回同じ答えに）
+            if self.once and self.vlm_mode == 'feature':
+                ask('answer', self.single_prompt, system='', num_predict=64, temperature=0.0)
+                answer = out.get('answer', '')
+                data = json.loads(answer[answer.index('{'):answer.rindex('}') + 1])
+                for key in ('top', 'held', 'head'):
+                    value = data.get(key) or ''
+                    if not isinstance(value, str):
+                        raise ValueError(key)
+                    out[key] = value
+            elif self.vlm_mode == 'feature':  # 特徴だけを答えさせる（system は使わない．短く，temperature 0 で毎回同じ答えに）
                 ask('top', self.feature_prompt, system='', num_predict=16, temperature=0.0)
                 if self.held_prompt:  # 2 回目からは同じ画像なので，画像の処理が使い回されて速い
                     ask('held', self.held_prompt, system='', num_predict=8, temperature=0.0)
@@ -263,10 +369,16 @@ class VoiceNode(Node):
         except Exception as e:  # noqa: BLE001
             out['error'] = e
 
-    def _look_and_think(self, plan) -> str:
+    def _look_and_think(self, plan, snapshot, cycle) -> str:
         t = time.monotonic()
         try:
-            picked = self._pick_image(plan.kind)
+            if snapshot:
+                image, dets = snapshot
+                img = decode_jpeg(image[0])
+                box = self._target_box(img.shape[1], img.shape[0], dets, True)
+                picked = img, box, '選択画像'
+            else:
+                picked = self._pick_image(plan.kind)
             if picked is None:
                 self.get_logger().warn('カメラの画像が来ていないので，決まったセリフにする')
                 return ''
@@ -275,10 +387,12 @@ class VoiceNode(Node):
         except Exception as e:  # noqa: BLE001
             self.get_logger().error(f'画像を用意できないので，決まったセリフにする: {e}')
             return ''
-        out = {'top': '', 'held': '', 'head': '', 'error': None, 'stop': False}
+        out = {'calls': 0, 'top': '', 'held': '', 'head': '', 'error': None, 'stop': False}
         deadline = t + self.think_timeout_s
         th = threading.Thread(target=self._ask, args=(plan, shown, deadline, out), daemon=True)
         with self.lock:
+            if self.cancel or (self.once and (cycle != self.cycle or self.state in ('WARY', 'ESCAPE'))):
+                return ''
             self.thinking = True
         th.start()
         while th.is_alive() and not self.cancel and time.monotonic() < deadline:
@@ -289,10 +403,13 @@ class VoiceNode(Node):
         if self.cancel:
             return ''
         raw, raw_held, raw_head = out['top'], out['held'], out['head']
-        if not raw:  # 上着だけでも取れていれば使う
+        self.get_logger().info(f'{plan.kind} once={self.once} Ollama={out["calls"]} 回 {time.monotonic()-t:.2f} 秒')
+        if not (raw or raw_held or raw_head):  # 上着だけでも取れていれば使う
             late = time.monotonic() >= deadline
             self.get_logger().warn(f'{self.think_timeout_s:.0f} 秒で間に合わなかったので，決まったセリフにする' if late else
                                    f'Ollama で作れなかったので，決まったセリフにする: {out["error"]}')
+            return ''
+        if self.once and cycle != self.cycle:
             return ''
         sec = time.monotonic() - t
         broken = is_broken(raw)
@@ -364,11 +481,10 @@ class VoiceNode(Node):
         self.get_logger().info(f'特徴：上着「{top or "-"}」，持ち物「{held or "-"}」，頭「{head or "-"}」→ {choice or "なし"}')
         return text
 
-    def _target_box(self, w, h):
+    def _target_box(self, w, h, dets, captured):
         """perception が選んだ対象の人の枠（画像の大きさに合わせる）．なければ None（画像全体を見せる）"""
         self.target_id = None
-        dets = self.dets
-        if dets is None or time.monotonic() - dets[1] > self.image_max_age_s:
+        if dets is None or (not captured and time.monotonic() - dets[1] > self.image_max_age_s):
             return None
         msg = dets[0]
         if not 0 <= msg.target_index < len(msg.people):

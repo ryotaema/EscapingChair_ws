@@ -18,6 +18,7 @@
   ros2 run chair_perception perception_replay bags/sit_try1 --params src/chair_perception/config/perception.yaml
 """
 import os
+import shlex
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -46,6 +47,22 @@ def _dds_profile(value):
     return [SetEnvironmentVariable("FASTRTPS_DEFAULT_PROFILES_FILE", os.path.expanduser(value))]
 
 
+def _perception_prefix(context):
+    # WSL の既知の起動通知だけを除く。CUDA 初期化失敗や CPU への切替は表示する。
+    if ("microsoft" not in os.uname().release.lower() or os.getenv("CHAIR_ORT_VERBOSE") == "1"
+            or context.launch_configurations.get("launch-prefix")):
+        return None
+    script = r'''exec "$@" 2> >(trap '' INT; exec sed -u '
+        /\[W:onnxruntime:/ {
+            /DiscoverDevicesForPlatform.*Failed to open file: "\/sys\/class\/drm\/card0\/device\/vendor"/d
+            /transformer_memcpy\.cc:.*Memcpy nodes are added to the graph torch_jit for CUDAExecutionProvider/d
+            /VerifyEachNodeIsAssignedToAnEp.*Some nodes were not assigned to the preferred execution providers/d
+            /VerifyEachNodeIsAssignedToAnEp.*Rerunning with verbose output.*will show node assignments/d
+        }
+    ' >&2)'''
+    return shlex.join(["bash", "-c", script, "perception"])
+
+
 def _setup(context):
     cfg = context.launch_configurations
     sim = cfg["source"] == "sim"
@@ -54,7 +71,7 @@ def _setup(context):
     overrides = {k: cfg[k] for k in ("model", "device") if cfg[k]}
     actions = _dds_profile(cfg["dds_profile"])
     actions += [Node(package="chair_perception", executable="perception_node", name="perception",
-                    parameters=[params, sim_time, overrides], output="screen")]
+                    prefix=_perception_prefix(context), parameters=[params, sim_time, overrides], output="screen")]
     if not sim:
         actions.append(Node(package="chair_perception", executable="camera_node", name="camera",
                             parameters=[{"source": cfg["source"], "camera_hfov_deg": float(cfg["hfov"]),

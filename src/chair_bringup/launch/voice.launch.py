@@ -17,7 +17,8 @@ def _setup(context):
     cfg = context.launch_configurations
     share = get_package_share_directory("chair_bringup")
     actions = [Node(package="chair_voice", executable="voice_node", name="voice",
-                    parameters=[cfg["voice_config"] or os.path.join(share, "config", "voice.yaml")], output="screen")]
+                    parameters=[cfg["voice_config"] or os.path.join(share, "config", "voice.yaml"),
+                                {"once_per_escape": False}], output="screen")]
     if cfg["camera"].lower() == "true":
         actions.append(Node(package="chair_perception", executable="camera_node", name="camera",
                             parameters=[{"source": cfg["source"], "rotate": int(cfg["rotate"])}], output="screen"))
