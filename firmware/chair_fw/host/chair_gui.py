@@ -1128,8 +1128,8 @@ class App:
         load.pack(fill='x', pady=(6, 0))
         self.auto_btns = {}
         for text, cmd in (('2. AUTO 開始', 'auto'), ('MANUAL に戻す', 'manual'), ('非常停止から復帰', 'reset'),
-                          ('① 座布団を入れられるようにする', 'ejector_reload'), ('② 座布団を入れた', 'reload'),
-                          ('③ 押し上げる', 'ejector_arm')):
+                          ('① LB＋A 補充準備', 'ejector_reload'), ('② X 座布団を入れた', 'reload'),
+                          ('③ LB＋Y 押し上げる', 'ejector_arm')):
             b = ttk.Button(load if text[0] in '①②③' else row, text=text, command=lambda cmd=cmd: self.auto_cmd(cmd), takefocus=0, state='disabled')
             b.pack(side='left', padx=2)
             self.auto_btns[cmd] = b
@@ -1871,6 +1871,28 @@ class App:
                  and 'ESTOP' not in s['state'] and 'WAIT_ZERO' not in s['state'] and not s.get('alarm'))
         if ps.manual and not a.stop_t:
             self.auto_cmd('manual')
+        elif ps.cushion and not a.stop_t:
+            cmd = ps.cushion
+            if 'EMERGENCY' in parts:
+                reason, kind = '非常停止中。安全を確認して画面から復帰してください', 17
+            elif 'AUTO' in parts:
+                reason, kind = 'AUTO 中。BACK で MANUAL に戻してください', 15
+            elif not ready or not s.get('connected'):
+                reason, kind = 'MANUAL 表示と Pico の接続・電源・警報を確認してください', 16
+            elif s.get('sequence') or self.auto_pending:
+                reason, kind = '動作中です。終わってから押し直してください', 18
+            elif cmd == 'blocked' or (cmd != 'reload' and not ps.deadman):
+                reason, kind = 'スティック中立で LB＋A、X、LB＋Y を一つずつ操作してください', 19
+            elif cmd == 'ejector_arm' and not st.get('cushions'):
+                reason, kind = '座布団を入れたら X で登録してください', 20
+            elif cmd == 'ejector_arm' and s.get('armed'):
+                reason, kind = 'すでに押し上げ済みです', 21
+            else:
+                self.auto_cmd(cmd)
+                reason = None
+            if reason:
+                self._auto_logline(f'{cmd}: {reason}')
+                a.send(f'say {kind}')
         elif ps.auto:
             if ready and not s.get('sequence') and not self.auto_pending:
                 self.auto_pending_t = now

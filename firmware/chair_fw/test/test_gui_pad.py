@@ -100,3 +100,51 @@ def test_arm_before_auto(app, cancel):
     assert (call('auto') in a.send.call_args_list) == (cancel is None)
     if cancel == 'back':
         a.send.assert_called_with('manual')
+
+
+@pytest.mark.parametrize('button, cmd', [('A', 'ejector_reload'), ('X', 'reload'), ('Y', 'ejector_arm')])
+def test_cushion_press_once(app, monkeypatch, button, cmd):
+    pg = pytest.importorskip('pygame')
+    monkeypatch.setattr(pad, 'sdl_ctl', Mock())
+    p = pad.Pad()
+    p.ctl = Mock()
+    p.ctl.get_axis.return_value = 0
+    key = getattr(pg, 'CONTROLLER_BUTTON_' + button)
+    keys = {key}
+    if button != 'X':
+        keys.add(pg.CONTROLLER_BUTTON_LEFTSHOULDER)
+    p.ctl.get_button.side_effect = lambda k: k in keys
+    assert not p.poll().cushion
+    keys.remove(key)
+    p.poll()
+    keys.add(key)
+    app.auto.hw.update(connected=True, armed=False)
+    app._tick_auto(10, p.poll())
+    app._tick_auto(10, p.poll())
+    assert app.auto.send.call_args_list == [call('ping'), call(cmd), call('ping')]
+    p.poll()
+    keys.clear()
+    p.poll()
+    keys.add(key)
+    p.ctl.get_axis.return_value = 20000
+    assert p.poll().cushion == 'blocked'
+
+
+@pytest.mark.parametrize('block, kind', [('AUTO', 15), ('EMERGENCY', 17), ('busy', 18),
+                                        ('stale', 16), ('no_lb', 19), ('alarm', 16),
+                                        ('empty', 20), ('armed', 21)])
+def test_cushion_refused_not_deferred(app, block, kind):
+    a = app.auto
+    app._auto_logline = Mock()
+    a.hw.update(connected=True, armed=block == 'armed', sequence='arm' if block == 'busy' else '')
+    if block in ('AUTO', 'EMERGENCY'):
+        a.state['path'] = 'ROOT/' + block
+    if block == 'stale':
+        a.hw_t = 8
+    if block == 'alarm':
+        a.hw['alarm'] = ['DRV_L']
+    if block == 'empty':
+        a.state['cushions'] = 0
+    app._tick_auto(10, pad.PadState(deadman=block != 'no_lb', cushion='ejector_arm'))
+    app._tick_auto(10, pad.PadState())
+    assert a.send.call_args_list == [call('ping'), call(f'say {kind}'), call('ping')]

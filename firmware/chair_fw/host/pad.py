@@ -6,6 +6,7 @@
   B / ○                射出（サーボで投げてリンクを戻す）
   十字キー右 / 左      しゃべる（voice.yaml の button：画像を見て煽る / button_fixed：決まったセリフ．音声タブか自動運転でしゃべる設定のとき）
   RB / R1 ＋十字キー   上 あいさつ / 下 お別れ / 右 お礼 / 左 自己紹介（同上．押している間シリンダは動かない）
+  自動運転タブの MANUAL で LB＋A 補充準備，X 補充登録，LB＋Y 押し上げ
   LB＋START  自動運転の起動，MANUAL で押し直すと AUTO 開始．BACK で MANUAL
 pygame が無いとき・コントローラがつながっていないときは何もしない（GUI はそのまま使える）．
 """
@@ -37,6 +38,7 @@ class PadState:
     fire: bool = False       # B を押した瞬間
     auto: bool = False
     manual: bool = False
+    cushion: str = ""
     say: int = -1            # しゃべるボタンを押した瞬間の kind（9 = 画像を見て煽る，10 = 決まったセリフ，5〜8 = 手で出すセリフ，-1 = なし）
 
 
@@ -66,6 +68,7 @@ class Pad:
         self.name = ''
         self.next_scan = 0.0
         self.prev_fire = False
+        self.prev_cushion = (True,) * 3
         self.prev_start = self.prev_back = True
         self.prev_dpad = (False, False, False, False)
         if self.ok:
@@ -90,6 +93,7 @@ class Pad:
             if sdl_ctl.is_controller(i):
                 self.ctl = sdl_ctl.Controller(i)
                 self.name = sdl_ctl.name_forindex(i) or f'#{i}'
+                self.prev_cushion = (True,) * 3
                 self.prev_fire = True  # つないだ瞬間に押されていても射出しない
                 self.prev_start = self.prev_back = True
                 self.prev_dpad = (True, True, True, True)
@@ -133,6 +137,17 @@ class Pad:
             s.manual = back and not self.prev_back
             s.auto = (s.deadman and start and not self.prev_start and not back and not fire
                       and not any(dpad) and not shape(s.linear) and not shape(s.angular))
+            buttons = tuple(bool(b(k)) for k in (pygame.CONTROLLER_BUTTON_A, pygame.CONTROLLER_BUTTON_X,
+                                                  pygame.CONTROLLER_BUTTON_Y))
+            if any(buttons):
+                s.auto = False
+                if any(down and not was for down, was in zip(buttons, self.prev_cushion)) and not back:
+                    if (sum(buttons) != 1 or fire or start or shift or any(dpad)
+                            or shape(s.linear) or shape(s.angular)):
+                        s.cushion = 'blocked'
+                    else:
+                        s.cushion = ('ejector_reload', 'reload', 'ejector_arm')[buttons.index(True)]
+            self.prev_cushion = buttons
             self.prev_start, self.prev_back = start, back
             self.prev_fire = fire
             return s

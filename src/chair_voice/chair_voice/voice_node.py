@@ -73,7 +73,7 @@ class VoiceNode(Node):
         self.last_choice = {}    # 人の番号（track_id）→ 前に呼んだもの（top / held / both）
         self.target_id = None
         self.use_vlm = p('use_vlm', True).value
-        self.image_size = p('image_size', 512).value
+        self.image_size = p('image_size', 336).value
         self.crop_margin = p('crop_margin', 0.25).value
         self.image_max_age_s = p('image_max_age_s', 1.0).value
         self.event_max_age_s = p('event_max_age_s', 3.0).value
@@ -87,7 +87,7 @@ class VoiceNode(Node):
             self.get_logger().warn('system_prompt が空（voice.yaml を読んでいない？）')
         self.ollama = Ollama(p('ollama_url', 'http://localhost:11434').value, p('model', 'qwen2.5vl:3b').value,
                              system_prompt, keep_alive=p('keep_alive', '30m').value,
-                             num_ctx=p('num_ctx', 4096).value, num_predict=p('num_predict', 48).value,
+                             num_ctx=p('num_ctx', 4096).value, num_predict=p('num_predict', 32).value,
                              temperature=p('temperature', 0.7).value, timeout_s=p('ollama_timeout_s', 15.0).value)
         self.voicevox = Voicevox(p('voicevox_url', 'http://localhost:50021').value, speaker=p('speaker', 3).value,
                                  speed=p('speed', 1.1).value, pitch=p('pitch', 0.05).value,
@@ -382,6 +382,12 @@ class VoiceNode(Node):
             # AUTO 開始は通常の発話より優先し、着席の合図はさらに優先する。
             if self.pending and self.pending[0] in (KIND_READY, KIND_ROBOT_LOST) and msg.kind != KIND_ROBOT_LOST:
                 return
+            # 操作案内は再生中のセリフを止めず、直近の一件だけ待たせる。
+            if (self.busy and (name.startswith('pad_') or name == 'round_empty')
+                    and self.active_kind != KIND_ROBOT_LOST):
+                self.pending = (msg.kind, time.monotonic(), self.cycle)
+                self.lock.notify()
+                return
             if self.busy and msg.kind != KIND_ROBOT_LOST and (
                     msg.kind != KIND_READY or self.active_kind == KIND_ROBOT_LOST):
                 self.get_logger().info(f'合図 {name}: しゃべっている途中なので言わない')
@@ -519,7 +525,7 @@ class VoiceNode(Node):
                 out[key] = self.ollama.generate(prompt, shown, timeout_s=left, **kw)
         try:
             if self.once and self.vlm_mode == 'feature':
-                ask('answer', self.single_prompt, system='', num_predict=64, temperature=0.0)
+                ask('answer', self.single_prompt, system='', temperature=0.0)
                 answer = out.get('answer', '')
                 data = json.loads(answer[answer.index('{'):answer.rindex('}') + 1])
                 for key in ('top', 'held', 'head'):

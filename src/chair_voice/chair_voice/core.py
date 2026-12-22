@@ -18,7 +18,17 @@ from dataclasses import dataclass, field
 KINDS = {0: 'periodic', 1: 'feint', 2: 'failed_sit', 3: 'robot_lost', 4: 'escaped',
          5: 'greet', 6: 'bye', 7: 'thanks', 8: 'intro',   # 5〜8 は手で出す（R1 / RB を押しながら十字キー）
          9: 'button', 10: 'button_fixed',                 # 9・10 は十字キー右・左（自動運転のセリフとは別）
-         11: 'ready'}                                     # 準備ができて AUTO に入った
+         11: 'ready',
+         12: 'pad_lower',
+         13: 'pad_loaded',
+         14: 'pad_raise',
+         15: 'pad_auto',
+         16: 'pad_error',
+         17: 'pad_stop',
+         18: 'pad_busy',
+         19: 'pad_keys',
+         20: 'pad_empty',
+         21: 'pad_up', 22: 'round_empty'}
 KIND_ROBOT_LOST = 3
 KIND_READY = 11
 

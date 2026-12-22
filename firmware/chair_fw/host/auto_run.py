@@ -169,6 +169,13 @@ def main():
             if auto:
                 st['scenario'] = spawn([os.path.join(get_package_prefix('chair_fake'), 'lib', 'chair_fake', 'fake_perception'),
                                         '--ros-args', '-p', f'scenario:={scenario}'])
+        # 最後の射出直後は逃走のセリフがある。観察・クールダウン後に一度だけ案内。
+        if m.cushions:
+            st['empty_announced'] = False
+        elif (a.voice and auto and m.ejected and m.state in ('WATCH', 'SEARCH', 'RETURN', 'WARY')
+              and not st.get('empty_announced')):
+            st['empty_announced'] = True
+            say(22)
         st['auto'] = auto
         emit(k='state', state=m.state, path=m.path, last=m.last_transition, t=m.time_in_state, ejected=m.ejected, cushions=m.cushions)
 
@@ -176,14 +183,19 @@ def main():
         emit(k='hw', s=json.loads(m.data))
 
     def call(cmd):
+        feedback = {'ejector_reload': 12, 'reload': 13, 'ejector_arm': 14}.get(cmd)
         cli = clients[cmd]
         if not cli.service_is_ready():  # 後で届いて急に動くことがないように，待たない
             log(f'{SERVICES[cmd]} がまだ無いので送らなかった')
+            if feedback and a.voice:
+                say(16)
             return
 
         def done(f):
             r = f.result()
             log(f'{SERVICES[cmd]}: {"OK" if r.success else "失敗"} {r.message}')
+            if feedback and a.voice:
+                say(feedback if r.success else 16)
         cli.call_async(Trigger.Request()).add_done_callback(done)
 
     clients = {k: node.create_client(Trigger, v) for k, v in SERVICES.items()}

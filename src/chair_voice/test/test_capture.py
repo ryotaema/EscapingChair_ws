@@ -38,7 +38,7 @@ def node(monkeypatch):
     n.state = n.save_dir = ''
     n.image = n.image_sub = n.capture = None
     n.image_max_age_s = 1
-    n.image_size = 512
+    n.image_size = 336
     n.color_template = ''
     n.crop_margin = .2
     n.vlm_mode = 'feature'
@@ -76,6 +76,7 @@ def test_compare(node, once, calls, chosen):
     voice.decode_jpeg.assert_called_once_with(bytes([chosen]))
     assert node.ollama.generate.call_count == calls
     if once:
+        assert 'num_predict' not in node.ollama.generate.call_args.kwargs
         speak(node, 'failed_sit')
         speak(node)
         assert node.ollama.generate.call_count == 1
@@ -187,7 +188,7 @@ def test_warmup_releases_worker(node, once, fail):
     if fail:
         node.ollama.warm_up.side_effect = TimeoutError()
     node._warm_up()
-    node.ollama.warm_up.assert_called_once_with(image_size=512, feature_prompt='single' if once else 'test')
+    node.ollama.warm_up.assert_called_once_with(image_size=336, feature_prompt='single' if once else 'test')
     assert not node.reloading
     assert node.get_logger().error.called == fail
 
@@ -265,3 +266,14 @@ def test_early_recovers_after_failed_startup(node):
     node._early_ask = lambda early: early['done'].set()
     node._start_early(node.cycle)
     assert node.early['done'].wait(1)
+
+
+def test_pad_feedback_does_not_interrupt(node):
+    node.busy = True
+    node.active_kind = 4
+    node.pending = None
+    node._on_taunt(voice.TauntEvent(kind=12))
+    node._on_taunt(voice.TauntEvent(kind=18))
+    assert node.pending[0] == 18
+    node.player.interrupt.assert_not_called()
+    node.ollama.generate.assert_not_called()
