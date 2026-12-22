@@ -556,6 +556,7 @@ class App:
         self.pad_block = False     # 全停止のあと，LB を一度離すまでコントローラで走らない
         self.pad_cyl = 0           # コントローラでシリンダを動かしている向き
         self.pad_cyl_sent = 0.0
+        self.auto_drive_until = 0.0  # 自動運転の MANUAL で，LB を離してから 0 を送り続ける時刻
         self.jog_release_id = None
         self.hold_until = 0.0      # スライダーの出力を出す期限
         self.brake_until = 0.0    # 瞬時停止（BRAKE）を出す期限
@@ -1115,6 +1116,7 @@ class App:
         self.auto_btn.pack(side='left', padx=8)
         ttk.Label(f, text='起動すると Pico との接続を ROS に渡す（まだ走らないが，サーボは装填の位置に動く）．AUTO を押すと自動で動き出す．\n'
                   'スティック中立で LB＋START → MANUAL 表示後にもう一度 LB＋START で AUTO 開始．BACK で MANUAL に戻す．\n'
+                  'MANUAL 表示のときは，LB＋スティックで走る・十字キー上下でシリンダ・B で射出（終了すると Pico につなぎ直し，そのまま手で動かせる）．\n'
                   '全停止（Esc / Space / 赤いボタン）で ROS ごと終わる．キーはこの画面が手前のときだけ効くので，非常停止ボタンを手元に置く．\n'
                   '「しゃべる」: 逃げ切った・尻もちなどで煽る（Ollama と VOICEVOX を先に起動）．「音声」タブのボタンとコントローラの十字キー右 / 左・RB＋十字キー（あいさつなど）でもしゃべる．',
                   foreground='#555').pack(anchor='w', pady=(4, 6))
@@ -1911,6 +1913,7 @@ class App:
             self.auto_pending = None
         if self.auto_pending is None:
             self.auto_pending_t = now
+        self._pad_manual(ps, now, run and 'MANUAL' in parts, s)
         for cmd, where in (('auto', 'MANUAL'), ('manual', 'AUTO'), ('reset', 'EMERGENCY'),
                            ('ejector_reload', 'MANUAL'), ('reload', 'MANUAL'), ('ejector_arm', 'MANUAL')):
             ok = run and where in parts and (s is not None or cmd in ('manual', 'reload'))
@@ -1919,6 +1922,33 @@ class App:
             if cmd == 'ejector_arm' and s and s.get('armed'):
                 ok = False
             self.auto_btns[cmd].configure(state='normal' if ok else 'disabled')
+
+    def _pad_manual(self, ps, now, manual, s):
+        """自動運転の MANUAL のとき，コントローラの走行・シリンダ・射出を ROS に渡す（joy_teleop と同じ割り当て）．
+        LB を押している間と離してから 0.3 秒だけ走行を送る（来なくなれば behavior が 0.5 秒で止める）"""
+        a = self.auto
+        drive = manual and ps.deadman and not self.pad_block
+        if drive:
+            self.auto_drive_until = now + 0.3
+            a.send(f'drive {padlib.shape(ps.linear):.3f} {padlib.shape(ps.angular):.3f} {int(ps.turbo)}')
+        elif now < self.auto_drive_until:
+            a.send('drive 0 0 0')
+        busy = bool(s and s.get('sequence'))
+        d = ps.cyl if manual and not busy else 0
+        if d:
+            a.send(f'cyl {d}')  # 毎回送る（来なくなれば hw_bridge が 0.3 秒で止める）
+            if d != self.pad_cyl:
+                self.logline(f'コントローラ: シリンダ {"伸ばす" if d > 0 else "縮める"}')
+        elif self.pad_cyl:
+            a.send('cyl 0')
+            self.logline('コントローラ: シリンダ 止める')
+        self.pad_cyl = d
+        if ps.fire:
+            if manual and s and not busy:
+                self.logline('コントローラ: 射出')
+                a.send('fire')
+            else:
+                self.logline('コントローラ: 射出できません（MANUAL 表示で，射出機構が止まっているときだけ）')
 
     def _auto_end(self):
         s = self.auto.hw if self.auto else None
@@ -1937,7 +1967,24 @@ class App:
             b.configure(state='disabled')
         self._show_status(None)
         self.conn_label.configure(text='未接続', bg=OFF_COLOR, fg='black')
-        self.logline('自動運転を終了（手動で動かすには「接続」）')
+        self.pad_cyl = 0
+        self.auto_drive_until = 0.0
+        self.logline('自動運転を終了．Pico につなぎ直す')
+        self.root.after(300, self._reconnect_after_auto, 10)
+
+    def _reconnect_after_auto(self, tries):
+        """自動運転のあと，ROS が Pico を離したらつなぎ直す（コントローラでそのまま手で動かせるように）"""
+        if self.link or self.auto:
+            return
+        port = self.port_var.get().strip()
+        if port and os.path.exists(port) and not port_users(port):
+            self.toggle_connect()
+            if self.link:
+                return
+        if tries > 1:
+            self.root.after(500, self._reconnect_after_auto, tries - 1)
+        else:
+            self.logline('Pico につなぎ直せなかった．USB を確かめて「接続」を押す')
 
     # ---------------- カメラの確認 ----------------
     def cam_toggle(self):
@@ -2144,13 +2191,13 @@ class App:
         if self.auto or not link:
             self.ramp = [0.0, 0.0]  # GUI から走らせていない間は 0（あとで古い値から動き出さない）
         ps = self.pad.poll()
+        if not ps.deadman:
+            self.pad_block = False
         if self.auto:
             self._pad_say(ps)
             self._tick_auto(now, ps)
             self._draw_graph()
             return
-        if not ps.deadman:
-            self.pad_block = False
         if ps.auto and not self.pad_block and not (self.test_gen or self.seq or self.jog):
             self.auto_toggle()
             return  # Pico を ROS に渡した後は古い link を使わない

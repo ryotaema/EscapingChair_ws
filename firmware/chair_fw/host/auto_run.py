@@ -4,6 +4,9 @@
 GUI が install/setup.bash を読んだ bash から起動する（手で起動するものではない）．
   標準入力: 1 行 1 命令．ping / auto / manual / reset / reload / ejector_reload / ejector_arm / alarm_reset / stop
             say N（voice/taunt に kind N を出す．--voice のときしゃべる）
+            MANUAL のときのコントローラ（GUI が MANUAL か確かめてから送る．ROS の joy_teleop と同じ割り当て）:
+            drive LIN ANG TURBO（スティックの値 -1〜1 と LT 0/1 → joy.yaml の速さで manual/cmd_vel．来なくなれば behavior が 0.5 秒で止める），
+            cyl D（+1 伸ばす，-1 縮める，0 止める → manual/cyl．来なくなれば hw_bridge が 0.3 秒で止める），fire（ejector/fire → behavior/ejected）
   標準出力: 1 行 1 つの JSON．{"k": "log" | "state" | "hw", ...}
 次のどれでも robot.launch.py ごと止める（hw_bridge が出力を全部止めて終わる．通信が切れれば Pico も 200 ms で止まる）:
   stop が来た，標準入力が閉じた（GUI が落ちた），ping が PING_TIMEOUT_S 来ない（GUI が固まった），このプロセスが死んだ
@@ -23,7 +26,8 @@ PING_TIMEOUT_S = 2.0
 DISCOVERY_S = 2.0   # すでに動いている behavior / hw_bridge を探す時間
 SERVICES = {'auto': 'behavior/auto', 'manual': 'behavior/manual', 'reset': 'behavior/reset',
             'reload': 'behavior/reload', 'ejector_reload': 'ejector/reload',
-            'ejector_arm': 'ejector/arm', 'alarm_reset': 'hw/alarm_reset'}
+            'ejector_arm': 'ejector/arm', 'alarm_reset': 'hw/alarm_reset', 'fire': 'ejector/fire',
+            'ejected': 'behavior/ejected'}
 
 out_q = queue.Queue(maxsize=1000)
 in_q = queue.Queue()
@@ -128,6 +132,30 @@ def stop_group(p):
             time.sleep(0.05)
 
 
+def joy_speeds(path):
+    """joy.yaml の joy_teleop の速さと符号（ROS のコントローラと同じ速さで走る）"""
+    from chair_hw.joy_map import JoyConfig
+    c = JoyConfig()
+    try:
+        import yaml
+        with open(path) as f:
+            prm = yaml.safe_load(f)['joy_teleop']['ros__parameters']
+        for k in ('sign_linear', 'sign_angular', 'max_linear_mps', 'max_angular_rps', 'turbo_linear_mps', 'turbo_angular_rps'):
+            if k in prm:
+                setattr(c, k, float(prm[k]))
+    except (OSError, KeyError, TypeError, ValueError) as e:
+        log(f'{path} が読めないので既定の速さで走る: {e}')
+    return c
+
+
+def drive_twist(c, lin, ang, turbo):
+    """スティックの値（デッドゾーンを除いて形を整えた -1〜1）→ (v [m/s], w [rad/s])"""
+    clip = lambda x: max(-1.0, min(1.0, x))
+    v = c.sign_linear * (c.turbo_linear_mps if turbo else c.max_linear_mps) * clip(lin)
+    w = c.sign_angular * (c.turbo_angular_rps if turbo else c.max_angular_rps) * clip(ang)
+    return v, w
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument('--port', required=True)
@@ -149,7 +177,8 @@ def main():
     from ament_index_python.packages import get_package_prefix, get_package_share_directory
     from chair_interfaces.msg import RobotState, TauntEvent
     from rclpy.signals import SignalHandlerOptions
-    from std_msgs.msg import String
+    from geometry_msgs.msg import Twist
+    from std_msgs.msg import Int8, String
     from std_srvs.srv import Trigger
 
     rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
@@ -196,10 +225,24 @@ def main():
             log(f'{SERVICES[cmd]}: {"OK" if r.success else "失敗"} {r.message}')
             if feedback and a.voice:
                 say(feedback if r.success else 16)
+            if cmd == 'fire' and r.success:
+                call('ejected')  # behavior に射出済みと伝える（joy_teleop と同じ．座布団なしで逃げないように）
         cli.call_async(Trigger.Request()).add_done_callback(done)
 
     clients = {k: node.create_client(Trigger, v) for k, v in SERVICES.items()}
     taunt_pub = node.create_publisher(TauntEvent, 'voice/taunt', 10)
+    manual_pub = node.create_publisher(Twist, 'manual/cmd_vel', 10)
+    cyl_pub = node.create_publisher(Int8, 'manual/cyl', 10)
+    speeds = joy_speeds(os.path.join(get_package_share_directory('chair_bringup'), 'config', 'joy.yaml'))
+
+    def drive(args):
+        try:
+            lin, ang, turbo = float(args[0]), float(args[1]), args[2] == '1'
+        except (IndexError, ValueError):
+            return
+        tw = Twist()
+        tw.linear.x, tw.angular.z = drive_twist(speeds, lin, ang, turbo)
+        manual_pub.publish(tw)
 
     def say(arg):
         if not a.voice:
@@ -224,6 +267,10 @@ def main():
                 call(cmd)
             elif cmd.startswith('say ') and cmd[4:].isdigit():
                 say(cmd[4:])
+            elif cmd.startswith('drive '):
+                drive(cmd.split()[1:])
+            elif cmd in ('cyl 1', 'cyl -1', 'cyl 0'):
+                cyl_pub.publish(Int8(data=int(cmd[4:])))
         if time.monotonic() - st['ping'] > PING_TIMEOUT_S:
             quit_reason.append('GUI から応答がない')
         if st['launch'] and st['launch'].poll() is not None:

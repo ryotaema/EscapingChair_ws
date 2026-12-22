@@ -177,7 +177,7 @@ ros2 topic echo /joy                                     # 押したボタン・
 - ○ / B と十字キー上下は L1 / LB なしで効く（MANUAL のときだけ）．十字キー右 / 左・R1 / RB（しゃべる）は AUTO 中でも効く．GUI（chair_gui.py）でも同じボタンでしゃべる．射出の前に，十字キー上で座布団を投げる高さまで押し上げておく．
 - L1 を離すと止まる．コントローラの入力が 0.5 秒来なくなっても止まる（線が抜けた，電池切れ）．ボタンを放したままにしても，非常停止ボタンの代わりにはならない．
 - 座布団の入れ直し：MANUAL で L1＋×（リンクを戻して縮める）→ 座布団を入れる → □ → L1＋△（押し上げ）→ L1＋OPTIONS（AUTO）．F310 では LB＋A → X → LB＋Y → LB＋START．
-  GUI（chair_gui.py）の自動運転中も，A / X / Y は MANUAL のときだけ同じボタンで効く．できないとき（AUTO 中，動作中，押し上げ済みなど）は理由をログに出してしゃべる．非常停止からの復帰は GUI の画面から．
+  GUI（chair_gui.py）の自動運転中も，MANUAL のときは走行・十字キー上下・B・A / X / Y が同じボタンで効く（終了すると Pico につなぎ直すので，そのまま GUI で動かせる）．できないとき（AUTO 中，動作中，押し上げ済みなど）は理由をログに出してしゃべる．非常停止からの復帰は GUI の画面から．
 - 速さ（ふつう 0.2 m/s，L2 / LT で最高速）とボタンの番号は `src/chair_bringup/config/joy.yaml`．上に倒して前進しない，左に倒して左に回らないときは `sign_linear` / `sign_angular` を -1.0 にする．
 - ボタンの番号は `game_controller_node`（SDL の GameController）の標準の並び．SDL が知らない互換品は，つないでも使えない（`joy_enumerate_devices` で GameController として出るか確かめる）か，並びが違うことがある．`ros2 topic echo /joy` で確かめて `joy.yaml` を直す．
 

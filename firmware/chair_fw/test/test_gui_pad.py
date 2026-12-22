@@ -47,6 +47,7 @@ def app():
     g.auto.state = dict(state='MANUAL', path='ROOT/MANUAL', t=1, last='', cushions=4, ejected=False)
     g.auto.hw = dict(state=['DRIVE_POWER'], alarm=[], armed=True, sequence='')
     g.auto_pending = None
+    g.pad_block, g.pad_cyl, g.auto_drive_until = False, 0, 0.0
     g.auto_btns = {k: Mock() for k in ('auto', 'manual', 'reset', 'ejector_reload', 'reload', 'ejector_arm')}
     g.auto_label = g.auto_sub = g._show_status = g.logline = Mock()
     return g
@@ -147,4 +148,76 @@ def test_cushion_refused_not_deferred(app, block, kind):
         a.state['cushions'] = 0
     app._tick_auto(10, pad.PadState(deadman=block != 'no_lb', cushion='ejector_arm'))
     app._tick_auto(10, pad.PadState())
-    assert a.send.call_args_list == [call('ping'), call(f'say {kind}'), call('ping')]
+    sent = [c for c in a.send.call_args_list if not c.args[0].startswith('drive')]  # LB を押している間は速さ 0 も送る
+    assert sent == [call('ping'), call(f'say {kind}'), call('ping')]
+
+
+def _manual_app(app):
+    app.pad_block = False
+    app.pad_cyl = 0
+    app.auto_drive_until = 0.0
+    return app
+
+
+@pytest.mark.parametrize('path', ['ROOT/MANUAL', 'ROOT/AUTO/WATCH'])
+def test_manual_drive_after_auto(app, path):
+    """AUTO から MANUAL に戻したあと，LB＋スティックで走る（AUTO 中は送らない）．LB を離すと 0 を送ってから止める"""
+    _manual_app(app)
+    a = app.auto
+    a.state['path'] = path
+    app._tick_auto(10, pad.PadState(deadman=True, linear=1.0, angular=0.0))
+    drives = [c for c in a.send.call_args_list if c.args[0].startswith('drive')]
+    if path != 'ROOT/MANUAL':
+        assert drives == []
+        return
+    assert drives == [call('drive 1.000 0.000 0')]
+    a.send.reset_mock()
+    app._tick_auto(10.1, pad.PadState())
+    assert call('drive 0 0 0') in a.send.call_args_list
+    a.send.reset_mock()
+    app._tick_auto(10.5, pad.PadState())
+    assert not [c for c in a.send.call_args_list if c.args[0].startswith('drive')]
+
+
+def test_manual_drive_blocked_after_stop_all(app):
+    _manual_app(app).pad_block = True
+    app._tick_auto(10, pad.PadState(deadman=True, linear=1.0))
+    assert not [c for c in app.auto.send.call_args_list if c.args[0].startswith('drive')]
+
+
+def test_manual_cyl_and_fire(app):
+    _manual_app(app)
+    a = app.auto
+    app._tick_auto(10, pad.PadState(cyl=1))
+    app._tick_auto(10.05, pad.PadState(cyl=1))
+    app._tick_auto(10.1, pad.PadState(fire=True))
+    sent = [c.args[0] for c in a.send.call_args_list if c.args[0] != 'ping']
+    assert sent == ['cyl 1', 'cyl 1', 'cyl 0', 'fire']
+    a.send.reset_mock()
+    a.hw['sequence'] = 'fire'   # 射出機構が動いている間は送らない
+    app._tick_auto(10.2, pad.PadState(cyl=1, fire=True))
+    assert [c.args[0] for c in a.send.call_args_list if c.args[0] != 'ping'] == []
+
+
+def test_reconnect_after_auto(app, monkeypatch):
+    app.auto = None
+    app.link = None
+    app.port_var = Mock(get=Mock(return_value='/dev/null'))
+    app.root = Mock()
+    monkeypatch.setattr(chair_gui, 'port_users', lambda p: ['1: ros2 launch'])
+    app.toggle_connect = Mock()
+    app._reconnect_after_auto(2)       # ROS がまだ Pico を開いている → 待つ
+    app.toggle_connect.assert_not_called()
+    app.root.after.assert_called_once_with(500, app._reconnect_after_auto, 1)
+    monkeypatch.setattr(chair_gui, 'port_users', lambda p: [])
+    app.toggle_connect.side_effect = lambda: setattr(app, 'link', Mock())
+    app._reconnect_after_auto(1)
+    app.toggle_connect.assert_called_once()
+
+
+def test_auto_run_drive_twist():
+    import auto_run
+    c = Mock(sign_linear=1.0, sign_angular=-1.0, max_linear_mps=0.2, max_angular_rps=1.0,
+             turbo_linear_mps=0.62, turbo_angular_rps=2.0)
+    assert auto_run.drive_twist(c, 0.5, 1.0, False) == (0.1, -1.0)
+    assert auto_run.drive_twist(c, 2.0, 0.0, True) == (0.62, 0.0)   # -1〜1 に切る
