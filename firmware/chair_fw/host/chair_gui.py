@@ -1,22 +1,5 @@
 #!/usr/bin/env python3
-"""Pico（chair_fw）の動作テスト用 GUI．仕様は protocol.md．
-
-  python3 host/chair_gui.py                    # /dev/chair_mcu か /dev/ttyACM* を選んで「接続」
-  python3 host/chair_gui.py --port /dev/pts/5  # 偽の Pico（host/fake_pico.py）で操作を試す
-
-できること:
-  - STATUS の表示（状態のビット，アラーム，電圧，回転数，パルス数，受信の頻度）と回転数のグラフ
-  - 走行: 押している間だけ動くボタン（矢印キーでも可），左右のスライダーで決めた時間だけ出す
-  - サーボのパルス幅，電動シリンダの伸び縮み（推定位置つき），アラーム解除
-  - サーボの装填・射出の位置，射出の手順，前進の符号，指令と回転数の関係を決めて hardware.yaml（hw_bridge の設定）に保存
-  - 自動テスト: 通信・非常停止・通信断・各モーター・サーボ・シリンダを順に試し，bench_results/ に記録する
-  - 自動運転: robot.launch.py を起動して AUTO を始める・止める（裏方は auto_run.py）
-  - カメラ: カメラと認識だけを起動し（走らない），距離・腰の高さと座る兆候の条件を見る（裏方は cam_check.py）
-  - 音声: voice_node を起動し，ボタンやコントローラ（十字キー右 / 左，RB＋十字キーで手で出すセリフ）でしゃべらせる（裏方は voice_check.py）
-  - STATUS を CSV に記録（加減速の時間を測って sim に入れる用）
-全停止は Esc かスペース，または左下の赤いボタン．ウィンドウを閉じたときも出力を全部止める．
-Pico は CMD_DRIVE が 200 ms 来ないと止まるので，この GUI が裏で 50 Hz の指令を送り続けている．
-"""
+"""Pico（chair_fw）の動作テスト用 GUI．"""
 import argparse
 import base64
 import collections
@@ -51,8 +34,8 @@ RESULT_DIR = os.path.normpath(os.path.join(HERE, '..', 'bench_results'))
 HW_YAML = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'src', 'chair_bringup', 'config', 'hardware.yaml'))
 WS_SETUP = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'install', 'setup.bash'))
 AUTO_MODES = {'カメラで人を認識': 'camera', '筋書き: 座ろうとして尻もち': 'sit_failed', '筋書き: フェイント': 'feint'}
-TEST_MV_MIN = 500      # 自動テストの指令の下限 [mV]．ドライバは 100 r/min（約 160 mV）より遅くは回らないので，余裕を見る
-BAG_DIR = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'bags'))  # カメラの確認の記録（perception_replay で判定し直せる）
+TEST_MV_MIN = 500      # 自動テストの指令の下限 [mV]．
+BAG_DIR = os.path.normpath(os.path.join(HERE, '..', '..', '..', 'bags'))  # カメラの確認の記録
 POSTURES = ['不明', '立つ', 'しゃがむ', '座る', '床に座る']   # PersonState.POSTURE_*
 INTENTS = ['-', '近づく', 'SIT_SIGN']                        # PersonState.INTENT_*
 FACINGS = {'?': '不明', 'FRONT': '正面', 'BACK': '後ろ', 'SIDE': '横'}  # chair_perception の classify.FACING_NAMES
@@ -60,32 +43,32 @@ VOICE_KINDS = (('ボタン用（画像を見て煽る）', 9), ('ボタン用（
                ('あいさつ', 5), ('お別れ', 6), ('お礼', 7), ('自己紹介', 8), ('準備できた', 11))
 AUTO_KILL_S = 10.0     # 自動運転の裏方がこれより長く終わらなければ強制終了
 HW_CUSHION = ['cushions_per_load']
-HW_HEIGHTS = 'cushion_heights_ms'   # 残り 1 枚, 2 枚, … の高さ（枚数ごとの欄．HW_KEYS とは別に読み書きする）
+HW_HEIGHTS = 'cushion_heights_ms'   # 残り 1 枚, 2 枚, … の高さ
 CUSHION_MAX = 4
 HW_KEYS = ['servo_hold_us', 'servo_fire_us', 'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m',
            'pulley_ratio', 'gear_ratio', 'max_mv'] + HW_CUSHION
 HW_FLOAT = {'mv_per_motor_rpm', 'mv_offset', 'wheel_radius_m', 'tread_m', 'pulley_ratio', 'gear_ratio'}
 CONFIG_PATH = os.path.expanduser('~/.config/chair_gui.json')
 TICK_MS = 50
-CYL_MM_PER_S = 100.0   # 電動シリンダの速さ（duty 100%．protocol.md の約 100 mm/s）
+CYL_MM_PER_S = 100.0   # 電動シリンダの速さ
 CYL_STROKE_MM = 100.0  # 推定位置の上限の目安
-CYL_HOME_MS = 8000     # 「端まで縮める（0 点）」で縮める時間．全ストローク（約 5.6 秒，12/10 に測った）より長く．端で止まってから時間が来ると 0 点にする
+CYL_HOME_MS = 8000     # 「端まで縮める（0 点）」で縮める時間．
 RAMP_REF_MV = 3300     # 加速・減速の時間の基準（この指令の差を何秒で変えるか）
-CYL_MS_MAX = 10000     # シリンダのタブの「時間」の上限（ファームは 65535 ms まで受け付ける）
+CYL_MS_MAX = 10000     # シリンダのタブの「時間」の上限
 
 DEFAULTS = {
     'port': '',
     'limit_mv': 1000,      # 走行の指令の上限（安全のため．0〜4700）
     'jog_mv': 500,
-    'acc_s': 0.0,          # 走行タブの加速の時間（0 → RAMP_REF_MV にかける秒．0 = ソフトでは変えない）
+    'acc_s': 0.0,          # 走行タブの加速の時間
     'dec_s': 0.0,          # 減速の時間（RAMP_REF_MV → 0）
-    'sign_l': 1,           # 前進のときの左右の符号（取り付けの向き．段 7 で決める）
+    'sign_l': 1,           # 前進のときの左右の符号
     'sign_r': -1,
     'hold_s': 3.0,
-    'test_mv': 500,        # 自動テストの走行の指令．TEST_MV_MIN より下げない
+    'test_mv': 500,        # 自動テストの走行の指令．
     'cyl_ms': 500,
     'cyl_duty': 100,
-    'cam_rotate': -90,     # カメラの画像を時計回りに回す角度．ジグで縦長に付けているので -90（反時計回り）
+    'cam_rotate': -90,     # カメラの画像を時計回りに回す角度．
     'auto_voice': False,   # 自動運転でしゃべる（voice:=true）
 }
 
@@ -124,7 +107,7 @@ _YAML_LINE = re.compile(r'^(\s+)(\w+):[ \t]*(.*?)([ \t]*#.*)?$')
 
 
 def read_hw_yaml(path=None):
-    """hardware.yaml の「名前: 値」を dict で返す（値は JSON として読む．読めなければ文字列）"""
+    """hardware.yaml の「名前: 値」を dict で返す"""
     out = {}
     with open(path or HW_YAML) as f:
         for line in f:
@@ -138,7 +121,7 @@ def read_hw_yaml(path=None):
 
 
 def write_hw_yaml(values, path=None):
-    """values の名前の行だけ値を書き換える（コメント・順番はそのまま）．無い名前は返す"""
+    """values の名前の行だけ値を書き換える（コメント・順番はそのまま）．"""
     path = path or HW_YAML
     with open(path) as f:
         lines = f.read().split('\n')
@@ -163,12 +146,7 @@ def clamp(v, lim):
 
 
 # ======================================================================
-# 自動テスト．各テストはジェネレータで，次のものを yield する:
-#   ('wait', 秒)                  … 待つ（その間も表示と送信は続く）
-#   ('until', 条件, 最大秒)        … 条件(status) が真になるまで待つ．結果の status（来なければ None）が返る
-#   ('ok', 文)                    … 文を出して「次へ」を待つ（人が準備する）
-#   ('ask', 文, 期待)             … はい / いいえ / 飛ばす を待ち，True / False / None が返る
-# 走行の指令は t.drive(l, r, brake) で出す（テスト中は手動の操作より優先）．
+# 自動テスト．
 # ======================================================================
 class TestCtx:
     def __init__(self, app):
@@ -186,7 +164,7 @@ class TestCtx:
         self.app.record(item, expect, result, ok)
 
     def fwd(self, which, v):
-        """which の車輪を「前進」の向きに v [mV]（負なら後退）．which: 0 = L，1 = R，2 = 両方"""
+        """which の車輪を「前進」の向きに v [mV]（負なら後退）．"""
         sl, sr = self.app.cfg['sign_l'], self.app.cfg['sign_r']
         return (sl * v if which in (0, 2) else 0, sr * v if which in (1, 2) else 0)
 
@@ -475,7 +453,7 @@ TESTS = [
 
 
 def port_users(port):
-    """port を開いているほかのプロセスの名前（2 つが同時に Pico に指令を送らないように）"""
+    """port を開いているほかのプロセスの名前"""
     real = os.path.realpath(port)
     out = []
     for pid in filter(str.isdigit, os.listdir('/proc')):
@@ -493,7 +471,7 @@ def port_users(port):
 
 
 class AutoRun:
-    """auto_run.py（robot.launch.py の見張り役）を動かす．GUI が落ちると標準入力が閉じて，向こうが止まる"""
+    """auto_run.pyを動かす．"""
 
     def __init__(self, args, script='auto_run.py'):
         self.proc = subprocess.Popen(
@@ -570,7 +548,7 @@ class App:
         self.csv_file = None
         self.csv_writer = None
         self.cyl_pos = 0.0
-        self.cyl_ms_total = 0.0    # 0 点から伸ばした時間の合計（速さ 100% に換算．画面の 50 ms ごとに数えるので ±50 ms くらいずれる）
+        self.cyl_ms_total = 0.0    # 0 点から伸ばした時間の合計
         self.cyl_zeroed = False
         self.cyl_dir = 0
         self.cyl_duty = 100
@@ -582,7 +560,7 @@ class App:
         self.log_seen = 0
         self.seq = None            # 実行中の射出・装填の手順
         self.seq_name = ''
-        self.stack = CushionStack()  # 座布団の残りの枚数・シリンダの位置（cushion.py．hw_bridge と同じ組み立て方）
+        self.stack = CushionStack()  # 座布団の残りの枚数・シリンダの位置
         self.stack_after = None      # 座布団の手順がうまく終わったときの (位置, 枚数, 押し上げ済み)
         self.auto = None           # 自動運転中の AutoRun
         self.auto_pending = None   # 押し上げ終わったら送る指令（'auto'）
@@ -981,7 +959,7 @@ class App:
         self.stack_after = None
 
     def run_cushion(self, what):
-        """座布団の手順（reload / arm / eject / fire）を，残りの枚数とシリンダの位置から組み立てて実行する"""
+        """座布団の手順を，残りの枚数とシリンダの位置から組み立てて実行する"""
         if not (self.link and self.link.alive):
             messagebox.showwarning('未接続', '先に Pico に接続してください')
             return
@@ -1002,7 +980,7 @@ class App:
             after = ('reload',)
         else:
             after = ('arm',) if saved.get('arm_after_eject', True) else ()
-        if what == 'eject':      # 自動運転の射出と同じ（押し上げていなければ押し上げてから投げる）
+        if what == 'eject':      # 自動運転の射出と同じ
             parts = (('eject',) if st.armed else ('arm', 'eject')) + after
         elif what == 'fire':     # コントローラの B：今の高さのまま投げる
             parts = ('eject',) + after
@@ -1468,7 +1446,7 @@ class App:
         self.brake_until = time.monotonic() + 1.0
 
     def _pad_ejector(self, ps, now):
-        """コントローラの十字キーでシリンダ，B で射出．テスト・手順の実行中は効かない"""
+        """コントローラの十字キーでシリンダ，B で射出．"""
         busy = self.test_gen is not None or self.seq is not None
         d = 0 if busy else ps.cyl
         if d:
@@ -1781,7 +1759,7 @@ class App:
         self.logline(f'自動運転を起動: {self.auto_mode.get()}' + (f'（記録 bags/{rec_name}）' if rec else ''))
 
     def _auto_check_hw(self):
-        """画面の設定と hardware.yaml（ROS が読む）の違い，サーボの位置を確かめる．起動してよければ True"""
+        """画面の設定と hardware.yaml（ROS が読む）の違い，サーボの位置を確かめる．"""
         try:
             values, saved = self._hw_values(), read_hw_yaml()
         except (ValueError, OSError) as e:
@@ -1805,7 +1783,7 @@ class App:
         if not self.auto:
             return
         s, b = self.auto.hw, self.auto.state
-        # 残りは behavior の枚数で見る（最後の 1 枚を投げて下げたあと，hw_bridge は入れ直した前提の枚数になっている）
+        # 残りは behavior の枚数で見る
         left = b.get('cushions', 0) if b else 0
         if cmd == 'auto' and s and left > 0 and not s.get('armed') and not s.get('sequence'):
             # 押し上げていないと，逃げてから投げるまでに 0 点に縮めて押し上げる時間（10 秒以上）がかかる
@@ -1876,15 +1854,15 @@ class App:
         elif ps.cushion and not a.stop_t:
             cmd = ps.cushion
             if 'EMERGENCY' in parts:
-                reason, kind = '非常停止中。安全を確認して画面から復帰してください', 17
+                reason, kind = '非常停止中．安全を確認して画面から復帰してください', 17
             elif 'AUTO' in parts:
-                reason, kind = 'AUTO 中。BACK で MANUAL に戻してください', 15
+                reason, kind = 'AUTO 中．BACK で MANUAL に戻してください', 15
             elif not ready or not s.get('connected'):
                 reason, kind = 'MANUAL 表示と Pico の接続・電源・警報を確認してください', 16
             elif s.get('sequence') or self.auto_pending:
-                reason, kind = '動作中です。終わってから押し直してください', 18
+                reason, kind = '動作中です．終わってから押し直してください', 18
             elif cmd == 'blocked' or (cmd != 'reload' and not ps.deadman):
-                reason, kind = 'スティック中立で LB＋A、X、LB＋Y を一つずつ操作してください', 19
+                reason, kind = 'スティック中立で LB＋A，X，LB＋Y を一つずつ操作してください', 19
             elif cmd == 'ejector_arm' and not st.get('cushions'):
                 reason, kind = '座布団を入れたら X で登録してください', 20
             elif cmd == 'ejector_arm' and s.get('armed'):
@@ -1924,8 +1902,7 @@ class App:
             self.auto_btns[cmd].configure(state='normal' if ok else 'disabled')
 
     def _pad_manual(self, ps, now, manual, s):
-        """自動運転の MANUAL のとき，コントローラの走行・シリンダ・射出を ROS に渡す（joy_teleop と同じ割り当て）．
-        LB を押している間と離してから 0.3 秒だけ走行を送る（来なくなれば behavior が 0.5 秒で止める）"""
+        """自動運転の MANUAL のとき，コントローラの走行・シリンダ・射出を ROS に渡す．"""
         a = self.auto
         drive = manual and ps.deadman and not self.pad_block
         if drive:
@@ -1936,7 +1913,7 @@ class App:
         busy = bool(s and s.get('sequence'))
         d = ps.cyl if manual and not busy else 0
         if d:
-            a.send(f'cyl {d}')  # 毎回送る（来なくなれば hw_bridge が 0.3 秒で止める）
+            a.send(f'cyl {d}')  # 毎回送る
             if d != self.pad_cyl:
                 self.logline(f'コントローラ: シリンダ {"伸ばす" if d > 0 else "縮める"}')
         elif self.pad_cyl:
@@ -1973,7 +1950,7 @@ class App:
         self.root.after(300, self._reconnect_after_auto, 10)
 
     def _reconnect_after_auto(self, tries):
-        """自動運転のあと，ROS が Pico を離したらつなぎ直す（コントローラでそのまま手で動かせるように）"""
+        """自動運転のあと，ROS が Pico を離したらつなぎ直す"""
         if self.link or self.auto:
             return
         port = self.port_var.get().strip()

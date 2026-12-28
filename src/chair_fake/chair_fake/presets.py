@@ -1,4 +1,4 @@
-"""fake_perception が送る「人の状態」のプリセット。キー割り当てとシナリオの両方で使う。"""
+"""fake_perception が送る「人の状態」のプリセット．"""
 import math
 
 from chair_interfaces.msg import PersonState as P

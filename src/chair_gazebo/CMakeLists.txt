@@ -1,10 +1,9 @@
 cmake_minimum_required(VERSION 3.8)
 project(chair_gazebo)
 find_package(ament_cmake REQUIRED)
-# CMake 4 では古い jsoncpp の設定（ignition-gazebo6 が読む）が通らないので，古い書き方を許す
+# CMake 4 では古い jsoncpp の設定が通らないので，古い書き方を許す
 set(CMAKE_POLICY_VERSION_MINIMUM 3.5)
-# WSL では Windows の PATH から Anaconda の protobuf-config.cmake が
-# 見つかることがある．Gazebo の依存探索中だけ Windows のパスを除く．
+# WSL では Windows の PATH から Anaconda の protobuf-config.cmake が 見つかることがある．
 if(CMAKE_HOST_SYSTEM_VERSION MATCHES "[Mm]icrosoft")
   set(_chair_path "$ENV{PATH}")
   string(REPLACE ":" ";" _chair_dirs "${_chair_path}")

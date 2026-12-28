@@ -1,9 +1,5 @@
 <?xml version="1.0"?>
-<!--
-  簡易会場: 8 m x 6 m の囲い。椅子は原点に +x（座面の前）向きで置く。
-  人（person モデル）は chair_fake/sim_person ノードが速度と腰の高さを指令して動かす。
-  歩行アニメーション付きの人が欲しいときは arena_actor.sdf を使う。
--->
+<!-- 簡易会場: 8 m x 6 m の囲い． -->
 <sdf version="1.8">
   <world name="arena">
     <physics name="1ms" type="ignored">
@@ -58,14 +54,7 @@
       </link>
     </model>
 
-    <!--
-      人の簡易モデル。重力なし・衝突なし（椅子をすり抜ける）で、sim_person が動かす。
-        /person/cmd_vel (Twist)  : 移動（前後 x と旋回 z）
-        /person/hip (Double)     : 体の高さ [m]（0 = 直立、-0.42 = 着座、-0.85 = 床）
-      見た目はすべて upper リンクにあり、腰を下げると脚ごと沈む（脚は床下に隠れる）。
-      legs リンクは見た目なしの土台（移動・オドメトリ用）。
-        /person/odom (Odometry)  : 真値の位置
-    -->
+    <!-- 人の簡易モデル． -->
     <model name="person">
       <pose>3.5 1.0 0 0 0 3.14159</pose>
       <link name="legs">

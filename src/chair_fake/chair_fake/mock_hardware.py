@@ -1,11 +1,4 @@
-"""マイコン・射出機構・スピーカーの代わり。実機ができたら chair_base 等に置き換える。
-
-- safety/status を周期送信（mock/set_estop で非常停止を切り替え）
-- ejector/eject サービスで射出をログ出力
-- cmd_vel と voice/taunt をログ出力
-- auto_reload_s > 0 なら、射出の auto_reload_s 秒後にオペレーターの再装填を真似る
-  （/behavior/manual → /behavior/reload → /behavior/auto）。sim で何度も試すため
-"""
+"""マイコン・射出機構・スピーカーの代わり．"""
 import rclpy
 from chair_interfaces.msg import SafetyStatus, TauntEvent
 from geometry_msgs.msg import Twist

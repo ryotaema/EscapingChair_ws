@@ -1,20 +1,4 @@
-"""評価用のセットに，やり方（variant）ごとにセリフを作らせて記録する．
-
-  python3 tools/voice_eval/run.py ~/datasets/voice_eval/set ~/datasets/voice_eval/out -v A B C D
-  python3 tools/voice_eval/run.py ... -v D --model qwen2.5vl:7b
-
-やり方
-  A  今の voice.yaml（指示＋例文で，セリフを直接作らせる）
-  B  A の例文の特徴を「○○」に替える（例文の言葉をまねないように）
-  C  2 段：まず目立つ特徴を「色＋名前」で答えさせ，決まった型のセリフに入れる
-  C2 C の特徴を渡して，セリフはモデルに作らせる（画像は見せない 2 回目の呼び出し）
-  E  上着（日本語），持ち物と頭（英語で聞いて日本語に）を別々に聞き，上着が目立つ色・柄なら上着，
-     そうでなければ持ち物 → 頭 → 上着（voice_node の既定．voice.yaml の値を使う）
-  E1 E を 1 回の呼び出し（2 行で答えさせる）で
-  D  2 段：項目ごと（上着の色と種類，帽子，メガネ，マスク，持ち物，髪）を選択肢から選ばせ（JSON），
-     優先順に 1 つ選んで型に入れる
-出力は out/<variant>[_<model>].jsonl（1 枚 1 行）．
-"""
+"""評価用のセットに，やり方（variant）ごとにセリフを作らせて記録する．"""
 import argparse
 import base64
 import json
@@ -85,7 +69,7 @@ ADJ = {'黒': '黒い', '白': '白い', '赤': '赤い', '青': '青い', '黄�
 
 
 def feature_from_d(d: dict) -> str:
-    """項目ごとの答え → 呼びかけに使う特徴 1 つ（目立つ順：持ち物 → 帽子 → メガネ → マスク → 上着）"""
+    """項目ごとの答え → 呼びかけに使う特徴 1 つ"""
     if not d.get('person', True):
         return ''
     if d.get('holding') not in (None, 'なし', 'その他'):
@@ -123,7 +107,7 @@ class Ollama:
 
 
 def run_one(v, ol, b64, i):
-    """1 枚分．(raw, line, feature, extra)"""
+    """1 枚分．"""
     if v in ('A', 'B'):
         r = ol.gen(SITUATION, b64, CFG['system_prompt'] if v == 'A' else SYSTEM_B)
         return r['response'], clean_line(r['response'], 40), '', {}
@@ -136,7 +120,7 @@ def run_one(v, ol, b64, i):
         line = clean_line(r2['response'], 40)
         return r['response'] + ' / ' + r2['response'], line or TEMPLATES[i % len(TEMPLATES)].format(f=f), f, {}
     if v in ('E', 'E1'):
-        if v == 'E':  # voice.yaml と同じ（上着は日本語，持ち物は英語で聞いて held_words で日本語に）
+        if v == 'E':  # voice.yaml と同じ
             r1 = ol.gen(CFG['feature_prompt'], b64, predict=16, temp=0.0)
             r2 = ol.gen(CFG['held_prompt'], b64, predict=8, temp=0.0)
             r3 = ol.gen(CFG['head_prompt'], b64, predict=10, temp=0.0) if CFG.get('head_prompt') else {'response': ''}

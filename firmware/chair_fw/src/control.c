@@ -6,10 +6,10 @@ static inline uint32_t since(uint32_t now, uint32_t t) { return now - t; }  // �
 
 void ctl_init(ctl_t *c, uint32_t now_ms) {
     memset(c, 0, sizeof(*c));
-    c->timeout = true;    // 最初の CMD_DRIVE までは通信断と同じ扱い
+    c->timeout = true;  // 最初の CMD_DRIVE までは通信断と同じ扱い
     c->wait_zero = true;  // 起動直後も 0 の指令が来るまで動かない
     for (int i = 0; i < 2; i++) {
-        c->m[i].cw = false;  // GPIO の初期値（Low = CW/CCW 入力 OFF = CCW）に合わせる
+        c->m[i].cw = false;  // GPIO の初期値に合わせる
         c->m[i].t_start_off = now_ms - CTL_SWITCH_GAP_MS;
         c->m[i].t_cw = now_ms - CTL_SWITCH_GAP_MS;
     }
@@ -192,8 +192,7 @@ void ctl_step(ctl_t *c, const ctl_in_t *in, ctl_out_t *out) {
     const bool hold = c->timeout || c->wait_zero || c->estop || resetting;
     step_drive(c, 0, in, hold, out);
     step_drive(c, 1, in, hold, out);
-    // 左右とも DAC で出せる上限を超える指令で，左右とも運転しているときだけつまみの速さにする（片方だけ速くしない）
-    // START などと同時に切り替えず 10 ms 以上空ける（BLH の取扱説明書）．止めるときは START / RUN を先に切る（停止を遅らせない）
+    // 左右とも DAC で出せる上限を超える指令で，左右とも運転しているときだけつまみの速さにする（片方だけ速くしない） START などと同時に切り替えず 10 ms 以上空ける（BLH の取扱説明書）．
     const bool both = out->start[0] && out->start[1];
     const bool fast = both && out->dac_mv[0] > CTL_INT_VR_MV && out->dac_mv[1] > CTL_INT_VR_MV;
     bool gap = since(now, c->t_int_vr) >= CTL_SWITCH_GAP_MS;

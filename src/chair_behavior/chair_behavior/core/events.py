@@ -1,11 +1,4 @@
-"""認識・安全系の入力から、デバウンス済みのイベント集合を作る。
-
-イベントはレベルトリガ（条件が成り立つ間、毎 tick 出る）。
-
-vanished_near: 座面のセンサがないので，近くで見えなくなった人は椅子に座っている（カメラの死角）かもしれないとみなす．
-  近く（seat_vanish_distance_m 以内）で見失ったら立て，それより遠くで人が見えたら下ろす．
-  これが出ている間は，前に出て元の位置に戻る（RETURN）ことをしない．
-"""
+"""認識・安全系の入力から，デバウンス済みのイベント集合を作る．"""
 from __future__ import annotations
 
 import math
@@ -16,7 +9,7 @@ from .params import BehaviorParams
 
 
 class Debouncer:
-    """on_count 回連続で真なら ON、off_count 回連続で偽なら OFF。"""
+    """on_count 回連続で真なら ON，off_count 回連続で偽なら OFF．"""
 
     def __init__(self, on_count: int, off_count: int = 1):
         self.on_count = on_count
@@ -85,7 +78,7 @@ class EventDetector:
                     self.vanished_near = True
             self._near.update(seen and person.distance_m < limit)  # NaN は常に False
             self._sit_sign.update(seen and person.intent == Intent.SIT_SIGN)
-            # 距離が不確かな低姿勢も停止対象。着席の確定だけに距離を使う。
+            # 距離が不確かな低姿勢も停止対象．着席の確定だけに距離を使う．
             low = seen and person.posture == Posture.SITTING
             self._seated.update(low)
             limit_m = p.seat_confirm_distance_m

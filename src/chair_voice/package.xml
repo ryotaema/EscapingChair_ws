@@ -4,8 +4,8 @@
   <name>chair_voice</name>
   <version>0.0.0</version>
   <description>椅子がしゃべる voice_node．煽りの合図を受け，画像から Ollama でセリフを作り VOICEVOX で鳴らす</description>
-  <maintainer email="ryota.ema9646@gmail.com">ryota</maintainer>
-  <license>TBD</license>
+  <maintainer email="147678932+ryotaema@users.noreply.github.com">ryotaema</maintainer>
+  <license>MIT</license>
 
   <exec_depend>rclpy</exec_depend>
   <exec_depend>chair_interfaces</exec_depend>

@@ -1,22 +1,4 @@
-"""カメラ → 認識（姿勢推定 → PersonState）。
-
-  ros2 launch chair_bringup perception.launch.py                         # Webカメラ /dev/video0
-  ros2 launch chair_bringup perception.launch.py source:=clip.mp4        # 動画ファイル
-  ros2 launch chair_bringup perception.launch.py source:=sim             # sim のカメラ（Gazebo は別に起動）
-  ros2 launch chair_bringup perception.launch.py record:=sit_try1        # rosbag に記録（bags/sit_try1）
-  ros2 launch chair_bringup perception.launch.py view:=true              # 重ね描きを表示
-  ros2 launch chair_bringup perception.launch.py calibration:=src/chair_bringup/config/innomaker_u20cam_640x480.yaml  # 歪み補正（前カメラ Innomaker U20CAM-1080p-S1．ワークスペースの直下から）
-  ros2 launch chair_bringup perception.launch.py camera_controls:="auto_exposure=1,exposure_time_absolute=100,gain=30"
-                                                                         # 露光を手動 10 ms に（項目は v4l2_controls で見る）
-  ros2 launch chair_bringup perception.launch.py width:=1920 height:=1080 rotate:=90
-                                                                         # カメラを 90° 回して縦長に付けたとき（画像を時計回りに回す）
-
-画像（約 0.9 MB）を 30 fps で渡すため，Fast DDS の共有メモリを 16 MB にする設定（config/fastdds_shm.xml）を
-起動するプロセスに渡す．dds_profile:=none で既定に戻せる．理由は docs/dds_image_transport.md．
-
-記録したデータは perception_replay で判定をやり直せる:
-  ros2 run chair_perception perception_replay bags/sit_try1 --params src/chair_perception/config/perception.yaml
-"""
+"""カメラ → 認識．"""
 import os
 import shlex
 
@@ -33,11 +15,7 @@ RECORD_TOPICS = ["/perception/detections", "/perception/person_state", "/front_c
 
 
 def _dds_profile(value):
-    """Fast DDS の設定ファイルを，この launch で起動するプロセスに渡す（docs/dds_image_transport.md）．
-    bundled: chair_bringup/config/fastdds_shm.xml（共有メモリ 16 MB．画像が 30 fps で届くように）
-             ただし自分で FASTRTPS_DEFAULT_PROFILES_FILE を指定していればそれを使う
-    none:    Fast DDS の既定（比べるとき用）
-    それ以外: XML のパス"""
+    """Fast DDS の設定ファイルを，この launch で起動するプロセスに渡す．"""
     if value == "none":
         return [UnsetEnvironmentVariable("FASTRTPS_DEFAULT_PROFILES_FILE")]
     if value == "bundled":
@@ -48,7 +26,7 @@ def _dds_profile(value):
 
 
 def _perception_prefix(context):
-    # WSL の既知の起動通知だけを除く。CUDA 初期化失敗や CPU への切替は表示する。
+    # WSL の既知の起動通知だけを除く．CUDA 初期化失敗や CPU への切替は表示する．
     if ("microsoft" not in os.uname().release.lower() or os.getenv("CHAIR_ORT_VERBOSE") == "1"
             or context.launch_configurations.get("launch-prefix")):
         return None
@@ -103,7 +81,7 @@ def generate_launch_description():
                               description="画像を時計回りに回す角度（0 / 90 / 180 / -90）．カメラを縦長に付けたとき用．"
                                           "人の頭が上に来る向きを選ぶ"),
         DeclareLaunchArgument("calibration", default_value="",
-                              description="tools/calibrate_camera.py が出す YAML（空なら hfov から作り、歪みなし）"),
+                              description="tools/calibrate_camera.py が出す YAML（空なら hfov から作り，歪みなし）"),
         DeclareLaunchArgument("model", default_value="", description="空なら perception.yaml の値"),
         DeclareLaunchArgument("device", default_value=""),
         DeclareLaunchArgument("view", default_value="false"),

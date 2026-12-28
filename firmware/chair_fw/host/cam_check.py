@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""chair_gui.py の「カメラ」タブの裏方．perception.launch.py（カメラと認識だけ．走らない）を起動し，
-対象の人の距離・腰の高さと，座る兆候の 3 つの条件のどれが満たされているかを GUI に送る．
-
-GUI が install/setup.bash を読んだ bash から起動する（手で起動するものではない）．
-  標準入力: 1 行 1 命令．ping / reset（最長の連続をやり直す） / stop
-  標準出力: 1 行 1 つの JSON．{"k": "log" | "det" | "cfg" | "img", ...}（img は重ね描きの JPEG を base64 で）
-止め方は auto_run.py と同じ（stop，標準入力が閉じた，ping が来ない，このプロセスが死んだ）．
-"""
+"""chair_gui.py の「カメラ」タブの裏方．"""
 import argparse
 import collections
 import dataclasses
@@ -20,7 +13,7 @@ import auto_run as ar
 from auto_run import emit, in_q, log, quit_reason
 
 PING_TIMEOUT_S = 2.0
-IMG_BOX = (480, 420)  # GUI に送る映像の大きさの上限（幅，高さ．縦長でも横長でも収まるように縮める）
+IMG_BOX = (480, 420)  # GUI に送る映像の大きさの上限
 IMG_HZ = 10.0        # GUI に送る映像の頻度の上限
 
 
@@ -47,8 +40,7 @@ def _params():
 
 
 class Judge:
-    """座る兆候の条件を，認識（classify.py）と同じ式で並べて見せる．
-    立ったときの腰の高さは PersonDetection に無いので，tracker.py と同じ求め方（直近 10 秒の 90 パーセンタイル）で出す"""
+    """座る兆候の条件を，認識（classify.py）と同じ式で並べて見せる．"""
 
     def __init__(self, p, frames):
         from chair_perception.core.tracker import HISTORY_S
@@ -56,7 +48,7 @@ class Judge:
         self.hips = {}      # track_id → deque[(t, hip)]
         self.front_t = {}   # track_id → 最後に正面を向いて見えた時刻
         self.back_t = {}    # track_id → 最後に後ろを向いて見えた時刻
-        self.run = 0        # SIT_SIGN の連続フレーム数（behavior のデバウンスと同じ数え方）
+        self.run = 0        # SIT_SIGN の連続フレーム数
         self.best = 0
 
     def reset(self):
@@ -90,7 +82,7 @@ class Judge:
         ref = self.standing_hip(x.track_id, t, x.hip_height_m)
         hip, dist, vel = x.hip_height_m, x.distance_m, x.hip_velocity_mps
         thr = p.keypoint_score_thr
-        sc = [float(v) for v in x.scores]  # numpy の配列で来る（numpy の数は JSON にできない）
+        sc = [float(v) for v in x.scores]  # numpy の配列で来る
         from chair_perception.core.classify import FACING_BACK, FACING_FRONT, FACING_NAMES, FACING_SIDE, facing
         kp = list(x.keypoints)
         f = facing([(kp[2 * i], kp[2 * i + 1]) for i in range(17)], sc, p)
@@ -109,7 +101,7 @@ class Judge:
             'posture': int(x.posture), 'intent': int(x.intent),
             'hips_seen': sum(s >= thr for s in sc[11:13]), 'ankles_seen': sum(s >= thr for s in sc[15:17]),
             'near': fin(dist) and dist <= p.sit_sign_max_distance_m,
-            # classify.judge と同じ：正面を向いているなら腰が下がっても座る兆候にしない（sit_sign_descend_skip_front）
+            # classify.judge と同じ：正面を向いているなら腰が下がっても座る兆候にしない
             'down': fin(vel) and vel < -p.sit_sign_hip_speed_mps and not (p.sit_sign_descend_skip_front and f == FACING_FRONT),
             'drop': fin(hip) and ref - hip > p.sit_sign_min_drop_m,
             'drop_m': ref - hip if fin(hip) else None,
@@ -142,7 +134,7 @@ def main():
     import base64
 
     qt = os.environ.get('QT_QPA_PLATFORM_PLUGIN_PATH')
-    import cv2  # pip の opencv はこれを自分の Qt に書き換える．起動する rqt_image_view が動かなくなるので戻す
+    import cv2  # pip の opencv はこれを自分の Qt に書き換える．
     if qt is None:
         os.environ.pop('QT_QPA_PLATFORM_PLUGIN_PATH', None)
     else:

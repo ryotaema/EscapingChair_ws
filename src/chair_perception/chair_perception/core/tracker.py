@@ -1,7 +1,4 @@
-"""フレーム間で人を対応づける簡易トラッカー（外接矩形の IoU で貪欲にマッチ）。
-
-人ごとに距離・腰の高さの履歴を持ち、速度（最小二乗の傾き）と、立ったときの腰の高さを求める。
-"""
+"""フレーム間で人を対応づける簡易トラッカー．"""
 from __future__ import annotations
 
 import math
@@ -59,7 +56,7 @@ class Track:
         return np.array(ts[::-1]), np.array(vs[::-1])
 
     def velocity(self, col: int, window: float) -> float:
-        """col: 1 = 距離, 2 = 腰の高さ。区間内の点が少なければ NaN"""
+        """col: 1 = 距離, 2 = 腰の高さ．"""
         ts, vs = self._recent(col, window)
         if len(ts) < 3 or ts[-1] - ts[0] < 0.5 * window:
             return math.nan
@@ -98,7 +95,7 @@ class Tracker:
         self._next_id = 0
 
     def update(self, t: float, measurements: list[BodyMeasurement]) -> list[Optional[Track]]:
-        """measurements と同じ並びで、対応づけた Track を返す。"""
+        """measurements と同じ並びで，対応づけた Track を返す．"""
         self.tracks = [tr for tr in self.tracks if t - tr.last_seen <= self.p.track_max_age_s]
         pairs = sorted(((iou(tr.bbox, m.bbox), i, j) for i, tr in enumerate(self.tracks)
                         for j, m in enumerate(measurements)), reverse=True)

@@ -1,14 +1,4 @@
-"""sim を見て，椅子の振る舞いと認識を評価する．duration_s（sim 時間）たったら結果を JSON に書いて終了する．
-
-入力  sim_person/event（フェーズの切り替わり），behavior/state，perception/person_state，perception/detections，
-      ground_truth/odom・person/odom（真値の距離）
-出力  out（JSON）：試行ごとの記録と集計
-
-試行の数え方（腰を下ろし始めた時点で，椅子が SEARCH・WATCH・WARY・RETURN にいて，射出前のものだけ数える）
-  sit          : 本当に座ろうとした．逃げて尻もちさせたら成功（fell），座られたら失敗（seated）
-  feint_crouch : しゃがみかけて立ち上がった．その間に ESCAPE したら空振り，射出したら座布団の無駄
-  feint_stop   : 前で立ち止まっただけ．その間に ESCAPE したら空振り
-"""
+"""sim を見て，椅子の振る舞いと認識を評価する．"""
 import json
 import math
 import os
@@ -63,7 +53,7 @@ class SimMonitor(Node):
             elif o["kind"] == "feint_crouch" and phase == "RISE":
                 o["rising"] = True
             elif o["kind"] == "feint_crouch" and o.get("rising"):
-                self._close("feint", t)  # 立ち上がり終わった（続けて本当に座るなら下で新しい試行になる）
+                self._close("feint", t)  # 立ち上がり終わった
             elif o["kind"] == "feint_stop" and phase != "HOLD":
                 self._close("feint", t)
         if phase == "CROUCH" and action in ("sit", "feint_crouch"):

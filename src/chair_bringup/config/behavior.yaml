@@ -1,16 +1,16 @@
-# behavior ノードのパラメータ。省略した項目は chair_behavior/core/params.py の既定値。
+# behavior ノードのパラメータ．省略した項目は chair_behavior/core/params.py の既定値．
 behavior:
   ros__parameters:
     tick_rate_hz: 20.0
     wary_distance_m: 1.2
-    seat_confirm_distance_m: 0.7  # 座面前端 0.55 m ＋ 推定誤差の余裕。遠い低姿勢でも停止は維持
-    sit_sign_on_frames: 8         # 約 0.5 秒（15 fps）．12/11 の記録で，近くで振り返った人の短い誤検出（最長 5 フレーム）を逃げないように
+    seat_confirm_distance_m: 0.7  # 座面前端 0.55 m ＋ 推定誤差の余裕．
+    sit_sign_on_frames: 8         # 約 0.5 秒（15 fps）．
     wary_timeout_s: 5.0
-    escape_linear_mps: -0.62      # 実際の最高速（3300 mV を超えるとドライバのつまみの速さ．実測 約 3200 r/min ≒ 0.62 m/s）．指令は 4700 mV で切られて最高速のまま．
+    escape_linear_mps: -0.62      # 実際の最高速．
                                   # 戻る距離を「指令の速さ×時間」で数えるので，実際の速さに合わせる（大きくすると，遠くへ逃げたと思って戻りすぎる）
     escape_duration_s: 2.0
     return_speed_mps: 0.08
     eject_delay_s: 0.0
     taunt_periodic_interval_s: 30.0
-    safety_timeout_s: 1.0         # 安全系の受信が途絶えたら EMERGENCY．PC が重いと behavior が 0.5 秒ほど止まることがあり，0.5 では止まりすぎた（Pico は指令が 0.2 秒来なければ自分で止まる）
-    cooldown_s: 1.0               # 逃げ終わって確認したあと，次に逃げられるまでの休み（3 秒だと続けて座りに来た人に近づかれた）
+    safety_timeout_s: 1.0         # 安全系の受信が途絶えたら EMERGENCY．
+    cooldown_s: 1.0               # 逃げ終わって確認したあと，次に逃げられるまでの休み

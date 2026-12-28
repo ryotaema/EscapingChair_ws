@@ -1,15 +1,4 @@
-"""bench.py の結果を集計する。
-
-- COCO 標準の AP（全体 / M / L）
-- 椅子の用途に近い部分集合ごとの指標（GT 1 人ごとに最も OKS の高い予測と対応づけ）
-    large   : 大きく写った人（面積 > 96^2）
-    trunc   : 下半身が切れた人（腰は写っていて足首は両方写っていない）= 近距離を想定
-    sitlike : 太ももが水平に近い人（しゃがみ・着座）
-    back    : 後ろ向き（鼻・両目が写っておらず両肩は写っている）= 座ろうと背を向けた人
-    solo    : 画像に人が 1 人だけ（単一人物向けの MediaPipe を公平に比べるため）
-  指標: recall@OKS0.5, 腰の位置誤差（胴の長さで正規化した中央値）, 腰の検出率（スコア>0.3）
-usage: python evaluate.py results/*.json
-"""
+"""bench.py の結果を集計する．"""
 import contextlib
 import io
 import json

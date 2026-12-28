@@ -1,9 +1,4 @@
-"""ハード・カメラなしで behavior を動かす構成。
-
-  ros2 launch chair_bringup fake.launch.py                      # 認識はキーボードで（別端末で fake_perception）
-  ros2 launch chair_bringup fake.launch.py scenario:=sit_failed # シナリオ再生（自動で AUTO 開始）
-  ros2 launch chair_bringup fake.launch.py behavior:="return_home:false;eject_confirm_s:0.4"  # behavior.yaml を上書き
-"""
+"""ハード・カメラなしで behavior を動かす構成．"""
 import os
 
 import yaml
@@ -15,7 +10,7 @@ from launch_ros.actions import Node
 
 
 def _parse_overrides(text: str) -> dict:
-    """"名前:値;名前:値" → dict．値は YAML として読む（false → bool，0.4 → float）"""
+    """"名前:値;名前:値" → dict．"""
     out = {}
     for item in filter(None, (s.strip() for s in text.split(";"))):
         key, _, value = item.partition(":")
@@ -47,13 +42,13 @@ def _setup(context):
 def generate_launch_description():
     return LaunchDescription([
         DeclareLaunchArgument("scenario", default_value="",
-                              description="chair_fake/scenarios の名前か YAML のパス。空ならキーボード操作"),
+                              description="chair_fake/scenarios の名前か YAML のパス．空ならキーボード操作"),
         DeclareLaunchArgument("use_sim_time", default_value="false"),
         DeclareLaunchArgument("auto_reload_s", default_value="0.0",
-                              description="射出後、この秒数で自動再装填（0 で無効）"),
+                              description="射出後，この秒数で自動再装填（0 で無効）"),
         DeclareLaunchArgument("behavior", default_value="",
                               description="behavior のパラメータの上書き．\"名前:値;名前:値\""),
         DeclareLaunchArgument("autostart", default_value="auto",
-                              description="true/false。auto ならシナリオ指定時のみ自動で AUTO 開始"),
+                              description="true/false．auto ならシナリオ指定時のみ自動で AUTO 開始"),
         OpaqueFunction(function=_setup),
     ])

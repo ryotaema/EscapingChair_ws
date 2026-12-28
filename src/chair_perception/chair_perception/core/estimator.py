@@ -1,11 +1,4 @@
-"""画像 → 人ごとの関節（COCO 17 点）。rtmlib（Apache-2.0）の ONNX モデルを onnxruntime で動かす。
-
-モデルの選定理由は docs/perception.md の冒頭．
-  rtmo_t / rtmo_s / rtmo_m / rtmo_l    : 1 段式（人数が増えても処理時間がほぼ一定．rtmo_t は入力が 416x416 で CPU 向け）
-  topdown_s（YOLOX-tiny + RTMPose-s）   : 2 段式（人を切り出してから関節を推定）
-  topdown_m（YOLOX-m + RTMPose-m）
-重みは初回に ~/.cache/rtmlib へダウンロードされる。オフラインの PC では model_path に .onnx を指定する。
-"""
+"""画像 → 人ごとの関節（COCO 17 点）．"""
 from __future__ import annotations
 
 import numpy as np
@@ -27,8 +20,7 @@ _TOPDOWN = {
 AVAILABLE = sorted(MODELS) + sorted(_TOPDOWN)
 
 
-# どれかがあれば NVIDIA の GPU が使える．WSL には Linux のドライバがなく，Windows のドライバが libcuda を置く
-# （WSL の /dev/dxg は NVIDIA 以外の GPU でもできるので使わない）
+# どれかがあれば NVIDIA の GPU が使える．
 _NVIDIA_PATHS = ("/proc/driver/nvidia/version", "/dev/nvidia0", "/usr/lib/wsl/lib/libcuda.so.1")
 
 
@@ -79,7 +71,7 @@ class PoseEstimator:
             raise ValueError(f"未知のモデル {model}（{', '.join(AVAILABLE)}）")
 
     def __call__(self, bgr: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """戻り値: keypoints (N, 17, 2) [px]、scores (N, 17)"""
+        """戻り値: keypoints (N, 17, 2) [px]，scores (N, 17)"""
         if self._det is None:
             k, s = self._rtmo(bgr)
         else:

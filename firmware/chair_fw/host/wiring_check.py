@@ -1,19 +1,5 @@
 #!/usr/bin/env python3
-"""配線後の動作チェック（段 2〜8）を対話で進める PC 側のツール．
-
-通電の前の確認（テスターだけで行うもの）と電源キット単体の確認は，このツールの前に済ませておく．
-このツールは手順を 1 つずつ表示し，STATUS を見て自動で判定できるものは判定し，
-テスターで測った値を入力すると比べて記録する．結果は bench_results/（git 管理外）に Markdown で残す．
-
-例:
-  python3 host/wiring_check.py              # 段 2 から
-  python3 host/wiring_check.py --stage 4    # 段 4 から
-  python3 host/wiring_check.py --only 7     # 段 7 だけ
-  python3 host/wiring_check.py --port /dev/ttyACM0
-
-各項目では Enter で進む，s で飛ばす，q で終わる（どこで終わっても出力は止めてから閉じる）．
-動いている間は CMD_DRIVE を 50 Hz で送り続けるので，Pico は通信断にならない．
-"""
+"""配線後の動作チェック（段 2〜8）を対話で進める PC 側のツール．"""
 import argparse
 import datetime
 import os

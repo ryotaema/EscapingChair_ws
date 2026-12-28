@@ -1,20 +1,5 @@
 #!/usr/bin/env python3
-"""Pico（chair_fw）と話す PC 側のツール．仕様は firmware/chair_fw/protocol.md．
-
-ベンチ試験用の CLI と，hw_bridge から使うフレームの符号化・復号を兼ねる．
-pyserial は使わない（termios で直接開く）．
-
-例:
-  python3 chair_mcu.py info
-  python3 chair_mcu.py monitor
-  python3 chair_mcu.py drive 500 500 --secs 3       # 左右 500 mV を 3 秒
-  python3 chair_mcu.py shoot 1 --secs 5
-  python3 chair_mcu.py servo 1500
-  python3 chair_mcu.py cyl extend --ms 300          # 電動シリンダを 300 ms 伸ばす（約 30 mm）
-  python3 chair_mcu.py cyl extend --ms 600 --duty 50  # 半分くらいの速さで 600 ms
-  python3 chair_mcu.py cyl retract                  # 端まで縮める（端で自動で止まる）
-  python3 chair_mcu.py reset
-"""
+"""Pico（chair_fw）と話す PC 側のツール．"""
 import argparse
 import os
 import select
@@ -39,11 +24,7 @@ STATE_BITS = ['ESTOP', 'DRIVE_POWER', 'CMD_TIMEOUT', 'WAIT_ZERO', 'DIR_CHANGING'
 CYL_ACTIONS = {'stop': 0, 'extend': 1, 'retract': 2}
 MOTORS = ['DRV_L', 'DRV_R', 'SHT_A', 'SHT_B']
 STATUS_FMT = '<IBBBB4i4h3H'  # 38 バイト
-# 基板の DRV_L（J5・J6・J10）が右の車輪，DRV_R（J7・J8・J12）が左の車輪を回している（12/10 に確認）．
-# 配線のときは背もたれの側を前として左右を決めていたため．今は座面の前（カメラの向き）を前とし，左右は座る人から見る．
-# True のあいだ，PC 側の「L / R」は実際の車輪の左右にする（指令の左右，STATUS の回転数・パルス・アラームを入れ替える）．
-# GUI・hw_bridge・CSV の記録の L / R は実際の車輪．ファームと基板の DRV_L / DRV_R は基板の名前のまま．
-# 配線を左右つなぎ直したら False にし，sign_l / sign_r も見直す
+# 基板の DRV_L（J5・J6・J10）が右の車輪，DRV_R（J7・J8・J12）が左の車輪を回している．
 SWAP_LR = True
 
 
@@ -98,7 +79,7 @@ def build_frame(msg_type: int, seq: int, payload: bytes = b'') -> bytes:
 
 
 def parse_frame(encoded: bytes):
-    """区切りを除いた 1 フレーム → (type, seq, payload)．壊れていれば ValueError．"""
+    """区切りを除いた 1 フレーム → (type, seq, payload)．"""
     raw = cobs_decode(encoded)
     if len(raw) < 4:
         raise ValueError('short frame')
@@ -131,7 +112,7 @@ class Mcu:
         self.fd = os.open(port, os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK)
         tty.setraw(self.fd)
         attrs = termios.tcgetattr(self.fd)
-        attrs[4] = attrs[5] = termios.B115200  # USB CDC なので値は使われない（1200 にすると BOOTSEL に入るので避ける）
+        attrs[4] = attrs[5] = termios.B115200  # USB CDC なので値は使われない
         termios.tcsetattr(self.fd, termios.TCSANOW, attrs)
         self.seq = 0
         self.buf = bytearray()
@@ -143,7 +124,6 @@ class Mcu:
     def send(self, msg_type: int, payload: bytes = b''):
         data = build_frame(msg_type, self.seq, payload)
         # USB の送り口が一瞬いっぱいのとき（EAGAIN）は，書けるようになるまで少し待つ．
-        # 待たずに例外にすると通信が切れた扱いになる（12/11 の通しで，つなぎ直してシリンダの位置が分からなくなった）
         end = time.monotonic() + 0.1
         while data:
             try:
@@ -169,7 +149,7 @@ class Mcu:
         self.send(MSG_CMD_SERVO, struct.pack('<H', pulse_us))
 
     def cyl(self, action: str, ms: int = 0, duty: int = 100):
-        """action: stop / extend / retract．ms: 動かす時間（0 = 次の指令まで）．duty: 速さ [%]"""
+        """action: stop / extend / retract．"""
         self.send(MSG_CMD_CYL, struct.pack('<BHB', CYL_ACTIONS[action], ms, max(0, min(100, duty))))
 
     def poll(self, timeout: float = 0.0):
@@ -282,7 +262,7 @@ def main():
                 if a.cmd == 'shoot' and now - last_shoot >= 1.0:  # 1 Hz で送り直す
                     mcu.shoot(a.mode)
                     last_shoot = now
-                if a.cmd == 'cyl' and not sent_cyl and len(plan) == 1:  # CMD_DRIVE が流れてから 1 回だけ送る（送り直すと時間を測り直してしまう）
+                if a.cmd == 'cyl' and not sent_cyl and len(plan) == 1:  # CMD_DRIVE が流れてから 1 回だけ送る
                     mcu.cyl(a.action, a.ms, a.duty)
                     sent_cyl = True
             for f in mcu.poll(max(0.0, next_send - time.time())):

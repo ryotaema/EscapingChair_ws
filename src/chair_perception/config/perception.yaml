@@ -1,18 +1,17 @@
-# perception ノードのパラメータ。省略した項目は chair_perception/core/params.py・camera.py の既定値。
+# perception ノードのパラメータ．省略した項目は chair_perception/core/params.py の既定値．
 perception:
   ros__parameters:
-    model: auto              # auto（GPU なら rtmo_s，CPU なら rtmo_t） / rtmo_t / rtmo_s / rtmo_m / rtmo_l / topdown_s / topdown_m
-    device: auto             # auto（GPU があれば cuda，なければ cpu） / cuda / cpu
+    model: auto              # auto / rtmo_t / rtmo_s / rtmo_m / rtmo_l / topdown_s / topdown_m
+    device: auto             # auto / cuda / cpu
     detection_score_thr: 0.3
     publish_debug_image: true
 
-    # カメラの取り付け（base_link 基準。URDF の仮置きと同じ値。実機が決まったら合わせる）
+    # カメラの取り付け（base_link 基準．URDF の仮置きと同じ値．実機が決まったら合わせる）
     camera_x: -0.07
-    camera_z: 1.66            # 12/11: アルミフレームの先端 1650 mm ＋ ホルダーのレンズまで（差し込みの深さで −15〜+29 mm．真ん中を取った）
-    camera_pitch_deg: 40.0           # 12/11: 40° と 45° を比べて 40° にした（遠くまで見え，振り返っただけの人への反応が少ない）
+    camera_z: 1.66            # アルミフレームの先端 1650 mm ＋ ホルダーのレンズまで
+    camera_pitch_deg: 40.0           # 40° と 45° を比べて 40° にした
     camera_hfov_deg: 68.0    # 前カメラを 640x480 で使うとき（キャリブレーションの値）
-    # レンズ歪み．camera_node に calibration_file を渡せば CameraInfo で届くので，ここは使わない．
-    # CameraInfo が来ない入力（歪み係数がすべて 0 のとき）にだけ使う．値は小数で書く（0 ではなく 0.0）
+    # レンズ歪み．
     camera_distortion_model: plumb_bob
     camera_d: [0.0, 0.0, 0.0, 0.0, 0.0]
 
@@ -20,23 +19,22 @@ perception:
     hip_width_m: 0.24
     torso_length_m: 0.50
 
-    # 接近速度（カルマンフィルタ。"window" で以前の 0.4 s の最小二乗）
+    # 接近速度（カルマンフィルタ．"window" で以前の 0.4 s の最小二乗）
     approach_filter: kalman
     approach_accel_noise_mps2: 1.0   # 大きいほど速く追従し，ノイズも残る
     distance_noise_per_m2: 0.02      # 距離の観測誤差 σ = 0.03 + これ × 距離²（要実測）
 
     # 座る兆候
-    sit_sign_max_distance_m: 0.8      # カメラから．座面の先は 0.55 m なので，その 0.25 m 手前まで（12/11: 1.0 m の所で後ろ向きにしゃがむフェイントで逃げていた）
+    sit_sign_max_distance_m: 0.8      # カメラから．
     sit_sign_hip_speed_mps: 0.25
     sit_sign_min_drop_m: 0.08
     # 近づいてきて後ろを向いたら座る兆候（真上に近い画角では座る瞬間の腰が取れないため）．値は記録を見て決める
     sit_sign_on_back: true
-    sit_sign_back_after_front_s: 0.0   # 正面を向いて見えてから，この秒数以内に後ろを向いたときだけ．0 で使わない
-                                       # （12/11 の記録：近くで振り向いて立っているだけの人でも出るので，後ろ向きで下がってくるときだけにした）
-    sit_sign_back_near_m: 0.7          # 後ろ向きでこれより近ければ止まっていても（座る人は 0.5〜0.6 m で振り向いて止まる．振り返って立つだけの人は 0.8 m より遠かった）．0 で無効
-    sit_sign_descend_skip_front: true  # 腰が下がっても，正面を向いているなら座る兆候にしない（12/11: 非常停止ボタンに手を伸ばしてしゃがんだ人から逃げた）
-    sit_sign_back_hold_s: 1.0          # 後ろを向いてからこの秒数は「横」と出ても後ろ向きとみなす（下がるときに肩が重なって横と出る．40° で多い）
-    sit_sign_back_approach_mps: 0.2    # 後ろ向きのまま，この速さより速く近づいてくる人も（正面を見ていなくても）．0 で無効．離れていく人は含まない
+    sit_sign_back_after_front_s: 0.0   # 正面を向いて見えてから，この秒数以内に後ろを向いたときだけ．
+    sit_sign_back_near_m: 0.7          # 後ろ向きでこれより近ければ止まっていても．
+    sit_sign_descend_skip_front: true  # 腰が下がっても，正面を向いているなら座る兆候にしない
+    sit_sign_back_hold_s: 1.0          # 後ろを向いてからこの秒数は「横」と出ても後ろ向きとみなす
+    sit_sign_back_approach_mps: 0.2    # 後ろ向きのまま，この速さより速く近づいてくる人も（正面を見ていなくても）．
     # 向き（左右の肩の並び＋顔が見えるか）
     facing_face_score: 0.3
     facing_min_ratio: 0.2              # |左肩 x − 右肩 x| ÷ 体の幅 がこれ未満なら横向き

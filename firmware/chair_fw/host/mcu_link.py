@@ -1,10 +1,4 @@
-"""Pico との通信を裏のスレッドで回す（wiring_check.py と chair_gui.py で共通）．
-
-CMD_DRIVE を 50 Hz，CMD_SHOOT を 1 Hz で送り続け，最新の STATUS を持つ．
-送るのを止めると 200 ms で Pico が止まる（protocol.md の通信断）．
-drive() に hold_s を渡すと，その時間内に次の drive() が来なければ 0 を送る．
-呼ぶ側（GUI や ROS のノード）が固まっても，このスレッドが古い指令を送り続けないようにするため．
-"""
+"""Pico との通信を裏のスレッドで回す．"""
 import collections
 import glob
 import os
@@ -12,14 +6,14 @@ import struct
 import threading
 import time
 
-try:  # hw_bridge（chair_hw パッケージの中）から
+try:  # hw_bridgeから
     from . import chair_mcu as cm
 except ImportError:  # host/ のツールから
     import chair_mcu as cm
 
 
 def find_ports():
-    """Pico らしいポートの候補（/dev/chair_mcu を先に）"""
+    """Pico らしいポートの候補"""
     ports = [p for p in ['/dev/chair_mcu'] if os.path.exists(p)]
     return ports + sorted(glob.glob('/dev/ttyACM*'))
 
@@ -41,8 +35,8 @@ class Link(threading.Thread):
         self.logs = []
         self.running = True
         self.error = None            # 通信が切れたときの理由（USB を抜いたなど）
-        self.drive_trace = None  # hw_bridge の記録用 deque．通信中はファイルに書かない
-        self.on_status = None        # STATUS を受けるたびに呼ぶ（記録用．通信のスレッドから呼ばれる）
+        self.drive_trace = None  # hw_bridge の記録用 deque．
+        self.on_status = None        # STATUS を受けるたびに呼ぶ
         self._stamps = collections.deque(maxlen=100)
 
     def run(self):
@@ -111,7 +105,7 @@ class Link(threading.Thread):
             self.mcu.send(cm.MSG_CMD_ALARM_RESET)
 
     def set_heartbeat(self, on, l=0, r=0):
-        """False にすると CMD_DRIVE を止める（通信断の試験用）．戻すときは指令を l, r（既定 0）にする"""
+        """False にすると CMD_DRIVE を止める（通信断の試験用）．"""
         with self.lock:
             self.heartbeat = on
             if on:
@@ -135,7 +129,7 @@ class Link(threading.Thread):
         return self.status
 
     def safe_stop(self):
-        """出力を全部止める（終わるとき・Ctrl-C のとき）"""
+        """出力を全部止める"""
         try:
             with self.lock:  # 送信のスレッドを待たずに，その場で書く
                 self.l = self.r = 0

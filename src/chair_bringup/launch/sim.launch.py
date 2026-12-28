@@ -1,20 +1,4 @@
-"""Gazebo 上の椅子を behavior で動かす構成。
-
-  ros2 launch chair_bringup sim.launch.py                        # 人は sim_person（自動で色々な状況を作る）
-  ros2 launch chair_bringup sim.launch.py perception:=synthetic  # 認識を疑似関節＋chair_perception の判定に替える
-  ros2 launch chair_bringup sim.launch.py perception:=synthetic detector:=rtmo_s camera_z:=1.1 camera_pitch:=30 camera_hfov:=68
-  ros2 launch chair_bringup sim.launch.py perception:=camera view:=true
-                                                                 # 人のメッシュ（arena_human.sdf）を sim のカメラで撮り，本物の姿勢推定にかける
-                                                                 # カメラ位置と姿勢推定モデルの弱点を入れて試す
-  ros2 launch chair_bringup sim.launch.py ... eval_out:=r.json eval_duration:=600  # 評価して終了（tools/sim_eval.py が使う）
-  ros2 launch chair_bringup sim.launch.py person:=keyboard       # 認識はキーボード（別端末で fake_perception）
-  ros2 launch chair_bringup sim.launch.py scenario:=sit_failed   # 認識はシナリオ再生
-  ros2 launch chair_bringup sim.launch.py gui:=false seed:=1     # ヘッドレス・乱数固定
-  ros2 launch chair_bringup sim.launch.py behavior:="return_home:false"  # behavior.yaml を上書き
-
-Fast DDS の共有メモリを 16 MB にする設定（config/fastdds_shm.xml）を渡す（dds_profile:=none で既定）．
-理由は docs/dds_image_transport.md．
-"""
+"""Gazebo 上の椅子を behavior で動かす構成．"""
 import os
 
 from ament_index_python.packages import get_package_share_directory
@@ -33,11 +17,7 @@ def _include(pkg, name, args):
 
 
 def _dds_profile(value):
-    """Fast DDS の設定ファイルを，この launch で起動するプロセスに渡す（docs/dds_image_transport.md）．
-    bundled: chair_bringup/config/fastdds_shm.xml（共有メモリ 16 MB．画像が 30 fps で届くように）
-             ただし自分で FASTRTPS_DEFAULT_PROFILES_FILE を指定していればそれを使う
-    none:    Fast DDS の既定（比べるとき用）
-    それ以外: XML のパス"""
+    """Fast DDS の設定ファイルを，この launch で起動するプロセスに渡す．"""
     if value == "none":
         return [UnsetEnvironmentVariable("FASTRTPS_DEFAULT_PROFILES_FILE")]
     if value == "bundled":
@@ -119,7 +99,7 @@ def generate_launch_description():
                               description="behavior のパラメータの上書き．\"名前:値;名前:値\"（例 return_home:false）"),
         DeclareLaunchArgument("seed", default_value="-1", description="sim_person の乱数シード（-1 で毎回変える）"),
         DeclareLaunchArgument("auto_reload_s", default_value="8.0",
-                              description="sim_person 使用時、射出後に自動で再装填するまでの秒数（0 で無効）"),
+                              description="sim_person 使用時，射出後に自動で再装填するまでの秒数（0 で無効）"),
         DeclareLaunchArgument("gui", default_value="true"),
         DeclareLaunchArgument("world", default_value="arena.sdf"),
         DeclareLaunchArgument("dds_profile", default_value="bundled",

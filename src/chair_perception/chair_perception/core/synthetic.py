@@ -1,7 +1,4 @@
-"""人の 3D 関節を作ってカメラに投影し、姿勢推定の出力に似た関節データを作る（テスト・sim 用）。
-
-体は直立したまま腰の高さだけが変わる簡易モデル。腰が下がると膝が前に出る（太ももの長さ一定）。
-"""
+"""人の 3D 関節を作ってカメラに投影し，姿勢推定の出力に似た関節データを作る（テスト・sim 用）．"""
 from __future__ import annotations
 
 import math
@@ -10,7 +7,7 @@ import numpy as np
 
 from .camera import CameraModel
 
-# (前方向, 左方向, 立ったときの高さ) [m]。高さは腰からの相対ではなく床から
+# (前方向, 左方向, 立ったときの高さ) [m]．高さは腰からの相対ではなく床から
 _STAND = {
     0: (0.10, 0.00, 1.60),   # 鼻
     1: (0.08, 0.03, 1.64), 2: (0.08, -0.03, 1.64),   # 目
@@ -28,7 +25,7 @@ FACE = (0, 1, 2)
 
 
 def joints_3d(x: float, y: float, yaw: float, hip_height: float = STANDING_HIP) -> np.ndarray:
-    """床上の位置 (x, y)、体の正面の向き yaw、腰の高さ → (17, 3) base_link 座標"""
+    """床上の位置 (x, y)，体の正面の向き yaw，腰の高さ → (17, 3) base_link 座標"""
     drop = STANDING_HIP - hip_height
     knee_h = min(0.50, hip_height)
     knee_fwd = math.sqrt(max(0.0, THIGH ** 2 - (hip_height - knee_h) ** 2)) if drop > 0 else 0.0
@@ -46,7 +43,7 @@ def joints_3d(x: float, y: float, yaw: float, hip_height: float = STANDING_HIP) 
 
 
 def observe(cam: CameraModel, joints: np.ndarray, facing_camera: bool, score: float = 0.9):
-    """投影して (17, 2) 画素と (17,) スコアを返す。画角外・背を向けたときの顔はスコア 0。"""
+    """投影して (17, 2) 画素と (17,) スコアを返す．"""
     kp = np.array([cam.project(p) for p in joints])
     inside = np.isfinite(kp).all(1) & (kp[:, 0] >= 0) & (kp[:, 0] < cam.width) \
         & (kp[:, 1] >= 0) & (kp[:, 1] < cam.height)
@@ -64,7 +61,7 @@ def faces_camera(cam: CameraModel, x: float, y: float, yaw: float) -> bool:
 
 def degrade(kp: np.ndarray, sc: np.ndarray, rng: np.random.Generator, pixel_noise_px: float = 0.0,
             keypoint_dropout: float = 0.0, score_noise: float = 0.0):
-    """姿勢推定の誤差をまねる。画素に正規ノイズ、関節ごとに確率 keypoint_dropout でスコア 0、スコアのゆらぎ。"""
+    """姿勢推定の誤差をまねる．"""
     kp = kp + rng.normal(0.0, pixel_noise_px, kp.shape) if pixel_noise_px > 0 else kp.copy()
     sc = sc.copy()
     seen = sc > 0
@@ -75,9 +72,7 @@ def degrade(kp: np.ndarray, sc: np.ndarray, rng: np.random.Generator, pixel_nois
 
 
 # ---------- 姿勢推定モデルの誤差のまね ----------
-# tools/pose_bench/crop_test.py（COCO の人物を「腰の上に胴 × c だけ写る」ように切り抜いた評価）の結果。
-# 値は (腰の検出率, 膝の検出率, 腰の誤差の中央値 [太ももの長さに対する比])。c = 0.2, 0.6 で測った。
-# c ≥ 1（肩まで写る）は COCO 全体の値（腰の誤差は胴の 0.08 ≈ 太ももの 0.10、検出率は 0.95 と置いた）。
+# tools/pose_bench/crop_test.pyの結果．
 CROP_PROFILES = {
     "rtmo_s": {0.2: (0.45, 0.53, 0.22), 0.6: (0.70, 0.66, 0.14)},
     "rtmo_m": {0.2: (0.57, 0.62, 0.18), 0.6: (0.74, 0.71, 0.13)},
@@ -89,7 +84,7 @@ HIPS, LOWER = (11, 12), (7, 8, 9, 10, 13, 14, 15, 16)  # 腰より下の高さ�
 
 
 def torso_context(kp_ideal: np.ndarray, height: int) -> float:
-    """画像に写っている「腰より上の胴」の割合 c（0〜1）。肩まで写れば 1"""
+    """画像に写っている「腰より上の胴」の割合 c（0〜1）．"""
     hip_v = kp_ideal[list(HIPS), 1].mean()
     sh_v = kp_ideal[[5, 6], 1].mean()
     if not (np.isfinite(hip_v) and np.isfinite(sh_v)) or hip_v <= sh_v:
@@ -100,7 +95,7 @@ def torso_context(kp_ideal: np.ndarray, height: int) -> float:
 
 
 def _profile_at(name: str, c: float) -> tuple[float, float, float]:
-    """c で線形補間。c < 0.2 は 0.2 の値のまま（測っていないので楽観的）"""
+    """c で線形補間．"""
     pts = sorted(CROP_PROFILES[name].items()) + [(1.0, FULL_BODY)]
     c = max(c, pts[0][0])
     for (c0, v0), (c1, v1) in zip(pts, pts[1:]):
@@ -111,11 +106,7 @@ def _profile_at(name: str, c: float) -> tuple[float, float, float]:
 
 
 class DetectorModel:
-    """姿勢推定の出力をまねる。写っている胴が少ないほど、関節を取りこぼし、位置もずれる。
-
-    位置の誤差は時間方向に相関させる（実際の推定器のずれは毎フレーム独立ではないので、
-    独立なノイズだと平滑化で消えすぎて楽観的になる）。
-    """
+    """姿勢推定の出力をまねる．"""
 
     def __init__(self, profile: str, rng: np.random.Generator, base_noise_px: float = 2.0,
                  correlation: float = 0.7):

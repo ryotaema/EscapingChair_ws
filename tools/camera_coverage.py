@@ -1,11 +1,5 @@
 #!/usr/bin/env python3
-"""カメラの取り付け位置から、距離ごとに「床から何 m の高さまで写るか」を表にする。
-
-座ろうとする人の腰・肩・膝が画角に入るかを確認するためのもの。
-  python3 tools/camera_coverage.py                       # URDF の仮置きの値
-  python3 tools/camera_coverage.py --height 1.1 --pitch 30
-距離はカメラからの水平距離。椅子の座面の前端は base_link から +0.35 m、カメラは -0.07 m。
-"""
+"""カメラの取り付け位置から，距離ごとに「床から何 m の高さまで写るか」を表にする．"""
 import argparse
 import math
 
@@ -15,8 +9,8 @@ JOINTS_CROUCH = {"肩": 1.05, "腰": 0.55, "膝": 0.50}  # 座る途中（座面
 
 
 def visible_range(d, h, pitch, vfov):
-    """水平距離 d の鉛直線上で写る高さの範囲 (下端, 上端)。"""
-    top_ang = pitch - vfov / 2   # 下向きを正とした、画像上端の視線の俯角
+    """水平距離 d の鉛直線上で写る高さの範囲 (下端, 上端)．"""
+    top_ang = pitch - vfov / 2   # 下向きを正とした，画像上端の視線の俯角
     bot_ang = pitch + vfov / 2
     top = h - d * math.tan(top_ang) if top_ang > -math.pi / 2 else math.inf
     bot = h - d * math.tan(bot_ang) if bot_ang < math.pi / 2 else -math.inf

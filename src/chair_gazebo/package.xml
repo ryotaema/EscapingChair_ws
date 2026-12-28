@@ -4,8 +4,8 @@
   <name>chair_gazebo</name>
   <version>0.0.0</version>
   <description>Gazebo（Fortress）の会場ワールドと起動ファイル</description>
-  <maintainer email="ryota.ema9646@gmail.com">ryota</maintainer>
-  <license>TBD</license>
+  <maintainer email="147678932+ryotaema@users.noreply.github.com">ryotaema</maintainer>
+  <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <build_depend>ignition-gazebo6</build_depend>

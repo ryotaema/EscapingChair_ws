@@ -1,22 +1,11 @@
-"""しゃべる内容を決める部分．ROS にも Ollama・VOICEVOX にも依存しない（テストできるように）．
-
-煽りの種類（TauntEvent.kind）ごとに，
-  first_line  先にすぐ言う決まったセリフ（画像を見ている間の間を埋める．空なら言わない）
-  templates   特徴を入れる型（{f} に「青いジャケット」などが入る）．vlm_mode: feature のとき，これがある種類だけ画像を見る
-  vlm_prompt  画像を見てセリフを直接作らせる指示．vlm_mode: line のとき，これがある種類だけ画像を見る
-  lines       決まったセリフの候補（画像を見ないとき，画像から作れなかったときに使う）
-
-vlm_mode: feature（既定）は，モデルに目立つ特徴を「色＋名前」だけ答えさせ，型に入れる．
-セリフを直接作らせる（line）と，指示の例文の特徴（マスク，ポニーテールなど）をまねて，見えていない特徴を言いやすい
-（比べ方は tools/voice_eval）．
-"""
+"""しゃべる内容を決める部分．"""
 import random
 import re
 from collections import deque
 from dataclasses import dataclass, field
 
 KINDS = {0: 'periodic', 1: 'feint', 2: 'failed_sit', 3: 'robot_lost', 4: 'escaped',
-         5: 'greet', 6: 'bye', 7: 'thanks', 8: 'intro',   # 5〜8 は手で出す（R1 / RB を押しながら十字キー）
+         5: 'greet', 6: 'bye', 7: 'thanks', 8: 'intro',   # 5〜8 は手で出す
          9: 'button', 10: 'button_fixed',                 # 9・10 は十字キー右・左（自動運転のセリフとは別）
          11: 'ready',
          12: 'pad_lower',
@@ -73,13 +62,11 @@ class Planner:
         return s
 
     def pick(self, kind: str) -> str:
-        """決まったセリフから 1 つ選ぶ（同じ種類で続けて同じものを選ばない）"""
+        """決まったセリフから 1 つ選ぶ"""
         return self._choose(kind, self.cfg.lines.get(kind, []))
 
     def fill(self, kind: str, top: str = '', held: str = '') -> str:
-        """特徴を型に入れる（型がなければ ''）．
-        上着だけ → templates（{f}），持ち物だけ → held_templates（{h}．なければ templates に入れる），
-        両方 → both_templates（{f} と {h}）"""
+        """特徴を型に入れる（型がなければ ''）．"""
         if top and held:
             t = self._choose('b_' + kind, [s for s in self.cfg.both_templates.get(kind, [])
                                            if '{f}' in s and '{h}' in s])
@@ -99,14 +86,13 @@ class Planner:
 
 
 def is_broken(text: str) -> bool:
-    """モデルの出力が壊れているか（「????…」「えええ…」のように少ない字の繰り返し）．
-    Ollama の qwen2.5vl でときどき起き，続くことがある（読み込み直すと直る）"""
+    """モデルの出力が壊れているか．"""
     s = ''.join((text or '').split())
     return len(s) >= 10 and len(set(s)) <= 3
 
 
 def clean_line(text: str, max_chars: int = 40) -> str:
-    """モデルの出力 → 読み上げるセリフ．人物がいない，空なら ''．長すぎたら最初の文の区切りで切る"""
+    """モデルの出力 → 読み上げるセリフ．"""
     lines = [s.strip() for s in (text or '').splitlines() if s.strip()]
     if not lines:
         return ''
@@ -129,9 +115,7 @@ _ADJ = {'黒': '黒い', '白': '白い', '赤': '赤い', '青': '青い', '黄
 
 
 def normalize_feature(text: str, max_chars: int = 12) -> str:
-    """モデルが答えた特徴（「青いジャケット」のつもり）を呼びかけに使える形にする．使えなければ ''．
-    「白＋タンクトップ」→「白いタンクトップ」，「青い帽子：Cubs」→「青い帽子」，「黒い帽子＋黒い帽子」→「黒い帽子」，
-    英語だけ（「Red」）や長すぎるものは捨てる"""
+    """モデルが答えた特徴（「青いジャケット」のつもり）を呼びかけに使える形にする．"""
     if not text or is_broken(text):
         return ''
     s = text.strip().splitlines()[0].strip().strip(_QUOTES + '。．、，.').strip()
@@ -177,8 +161,7 @@ _EN_TOPS = [('hooded sweatshirt', 'パーカー'), ('hoodie', 'パーカー'), (
 
 
 def top_from_english(text: str) -> str:
-    """上着の答えが英語なら日本語にする（「black jacket」→「黒いジャケット」，色だけなら「黒い服」）．
-    日本語が入っていればそのまま．色も服も分からなければ ''"""
+    """上着の答えが英語なら日本語にする．"""
     if not text or re.search(r'[ぁ-んァ-ヶ一-龥]', text):
         return text
     s = text.strip().lower()
@@ -190,10 +173,7 @@ def top_from_english(text: str) -> str:
 
 
 def normalize_top(text: str, max_chars: int = 14) -> str:
-    """上着の答えから服の名前と色を探し，「黒いジャケット」「グレーのストライプのシャツ」の形に組み立て直す．
-    服の名前がなく色だけなら「黒い服」．どちらもなければ ''．
-    「グレーのフード付きスウェットシャツ」→「グレーのパーカー」，「白いフィラデルフィアのユニフォーム」→「白いユニフォーム」，
-    「黒＋Nike」→「黒い服」"""
+    """上着の答えから服の名前と色を探し，「黒いジャケット」「グレーのストライプのシャツ」の形に組み立て直す．"""
     if not text or is_broken(text):
         return ''
     text = top_from_english(text)
@@ -209,7 +189,7 @@ def normalize_top(text: str, max_chars: int = 14) -> str:
     garments = [g for g in _GARMENTS if g in s]
     p = _PATTERN_RE.search(s)
     pattern = p.group() if p else ''
-    for g in garments + ['服']:                         # 長い名前から．長すぎれば柄を外し，短い名前にする
+    for g in garments + ['服']:                         # 長い名前から．
         if g == '服' and (garments or not (color or pattern)):
             break
         for pat in ([pattern] if pattern and pattern not in g else []) + ['']:
@@ -224,13 +204,13 @@ NOTHING = ('なし', '無し', 'ない', '持っていない', '手ぶら', '不
 
 
 def normalize_held(text: str) -> str:
-    """持ち物の答え →「スマホ」など．持っていない（「なし」）や使えないものは ''"""
+    """持ち物の答え →「スマホ」など．"""
     s = normalize_feature(text)
     return '' if not s or any(w in s for w in NOTHING) else s
 
 
 def parse_words(pairs) -> dict:
-    """["phone=スマホ", ...] → {"phone": "スマホ"}（ROS のパラメータは辞書を持てないので文字列の並びで書く）"""
+    """["phone=スマホ", ...] → {"phone": "スマホ"}"""
     out = {}
     for p in pairs or []:
         k, sep, v = p.partition('=')
@@ -240,8 +220,7 @@ def parse_words(pairs) -> dict:
 
 
 def held_from_english(text: str, words: dict) -> str:
-    """持ち物の英語の答え（「a tennis racket」）→ 日本語（「テニスラケット」）．
-    持っていない（nothing），表にない言葉は ''（知らない物の名前は言わない）"""
+    """持ち物の英語の答え→ 日本語（「テニスラケット」）．"""
     s = (text or '').strip().splitlines()[0].lower() if (text or '').strip() else ''
     s = re.sub(r'[^a-z ]', ' ', s)
     if not s.strip() or re.search(r'\b(nothing|none|empty|no)\b', s):
@@ -257,8 +236,7 @@ _EN_COLORS = {'black': '黒い', 'white': '白い', 'red': '赤い', 'blue': '�
 
 
 def head_from_english(text: str, words: dict) -> str:
-    """頭にかぶっている物の英語の答え（「red baseball cap」「Helmet, black」）→「赤いキャップ」「黒いヘルメット」．
-    かぶっていない（nothing）や表にない物は ''"""
+    """頭にかぶっている物の英語の答え→「赤いキャップ」「黒いヘルメット」．"""
     name = held_from_english(text, words)
     if not name:
         return ''
@@ -269,11 +247,7 @@ def head_from_english(text: str, words: dict) -> str:
 
 def choose_feature(top: str, held: str, distinct: list, last: str = '', both_ratio: float = 0.0, rng=None,
                    head: str = ''):
-    """上着・持ち物・頭のどれで呼ぶかを決める．(選んだもの, その言葉, 両方のときの持ち物)．
-    選んだもの：'top'，'held'，'head'，'both'，''（どれもない）．
-      上着が目立つ（distinct の言葉を含む：赤，柄，ユニフォームなど）なら上着，そうでなければ持ち物 → 頭 → 上着の順．
-      同じ人に前と同じもの（last）を選びそうなら，次の候補にする．
-      上着と持ち物が両方あるとき，both_ratio の割合で両方を使う"""
+    """上着・持ち物・頭のどれで呼ぶかを決める．"""
     vals = {'top': top, 'held': held, 'head': head}
     if not any(vals.values()):
         return '', '', ''
@@ -287,8 +261,7 @@ def choose_feature(top: str, held: str, distinct: list, last: str = '', both_rat
 
 
 def look_score(xs, ys, scores, width: int, height: int, min_score: float = 0.3) -> int:
-    """この画像で，その人の特徴（顔まわり・上着）がどれだけ見えているか（0〜7）．COCO 17 点の
-    鼻・両目・両肩・両腰のうち，画像の中にはっきり見えている数．後ろ向きだと顔の 3 点が減る"""
+    """この画像で，その人の特徴（顔まわり・上着）がどれだけ見えているか（0〜7）．"""
     return sum(1 for i in (0, 1, 2, 5, 6, 11, 12)
                if scores[i] >= min_score and 0 <= xs[i] < width and 0 <= ys[i] < height)
 
@@ -304,8 +277,7 @@ class Snapshot:
 
 
 class SnapshotKeeper:
-    """対象の人の画像を少しの間とっておき，逃げ始めたときに，特徴がいちばんよく見えている 1 枚を選ぶ．
-    逃げる直前の人は後ろを向いていて，逃げ終わると遠いか画面の外なので，近づいてきたときの画像を使う"""
+    """対象の人の画像を少しの間とっておき，逃げ始めたときに，特徴がいちばんよく見えている 1 枚を選ぶ．"""
 
     def __init__(self, keep_s: float = 8.0, every_s: float = 0.3):
         self.keep_s = keep_s
@@ -324,7 +296,7 @@ class SnapshotKeeper:
         self.items.append(s)
 
     def best(self, now: float, track_id=None):
-        """よく見えている順，同じなら新しい順．track_id の人の画像がなければ，いちばん新しい対象の人から選ぶ"""
+        """よく見えている順，同じなら新しい順．"""
         items = [s for s in self.items if now - s.t <= self.keep_s]
         if not items:
             return None
@@ -335,7 +307,7 @@ class SnapshotKeeper:
 
 
 def crop_box(bbox, width: int, height: int, margin: float = 0.25, min_size: int = 64):
-    """人の枠 (x0, y0, x1, y1) を margin（枠の大きさに対する割合）だけ広げて画像の中に収める．使えなければ None"""
+    """人の枠 (x0, y0, x1, y1) を margin（枠の大きさに対する割合）だけ広げて画像の中に収める．"""
     x0, y0, x1, y1 = bbox
     if not all(v == v for v in bbox) or x1 <= x0 or y1 <= y0:  # NaN・空
         return None

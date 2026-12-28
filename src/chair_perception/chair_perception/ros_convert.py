@@ -1,4 +1,4 @@
-"""ROS メッセージ ⇄ core のデータの変換。"""
+"""ROS メッセージ ⇄ core のデータの変換．"""
 from __future__ import annotations
 
 import array
@@ -48,7 +48,7 @@ def bgr_to_image(img: np.ndarray, header) -> Image:
     msg.height, msg.width = img.shape[:2]
     msg.encoding = "bgr8"
     msg.step = msg.width * 3
-    # bytes をそのまま代入すると rclpy が 1 要素ずつ検査して 30 ms ほどかかる。array('B') なら検査を省ける
+    # bytes をそのまま代入すると rclpy が 1 要素ずつ検査して 30 ms ほどかかる．
     msg.data = array.array("B", np.ascontiguousarray(img).tobytes())
     return msg
 

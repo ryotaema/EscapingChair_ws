@@ -1,13 +1,4 @@
-"""距離と接近速度の推定（等速モデルのカルマンフィルタ）。
-
-単眼の距離推定は、遠いほど誤差が大きい（物差しの画素数の誤差が距離の 2 乗で効く）。
-そこで観測の誤差を σ = distance_noise_m + distance_noise_per_m2 · d² とし、
-遠くでは強く、近くでは弱く平滑化する。観測が抜けたフレームは予測だけ進める。
-
-推定方法の切り替え（足首 ↔ 腰幅など）で距離が飛ぶことがあるので、
-予測から大きく外れた観測（outlier_sigma 倍より外）は捨てる。ただし outlier_reset 回続いたら
-本当に動いたとみなして、その観測からやり直す。
-"""
+"""距離と接近速度の推定（等速モデルのカルマンフィルタ）．"""
 from __future__ import annotations
 
 import math
@@ -31,7 +22,7 @@ class RangeFilter:
 
     def _reset(self, t: float, d: float) -> None:
         self.x = np.array([d, 0.0])
-        # 速度の初期値は分からないので、人が歩く速さ程度の不確かさを持たせる
+        # 速度の初期値は分からないので，人が歩く速さ程度の不確かさを持たせる
         self.P = np.diag([self._sigma(d) ** 2, 1.0])
         self.t = self.t0 = t
         self._outliers = 0
@@ -69,7 +60,7 @@ class RangeFilter:
         return float(self.x[0]) if self.x is not None else math.nan
 
     def velocity(self, min_span_s: float) -> float:
-        """距離の変化率 [m/s]（負 = 近づいている）。追跡を始めて min_span_s 経つまでは NaN"""
+        """距離の変化率 [m/s]（負 = 近づいている）．"""
         if self.x is None or self.t - self.t0 < min_span_s:
             return math.nan
         return float(self.x[1])

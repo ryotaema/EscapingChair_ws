@@ -1,8 +1,4 @@
-"""姿勢推定モデルの比較: COCO val2017 の人物画像で精度と処理時間を測る。
-
-usage: COCO_DIR=~/datasets/coco python bench.py METHOD [--n N] [--device cuda|cpu] [--out DIR]
-出力: DIR/METHOD_DEVICE.json （COCO 形式の予測 + 1 枚ごとの処理時間）
-"""
+"""姿勢推定モデルの比較: COCO val2017 の人物画像で精度と処理時間を測る．"""
 import argparse
 import json
 import os
@@ -34,7 +30,7 @@ SCORE_THR = 0.3  # 人の検出しきい値（全手法共通）
 
 
 def build(method, device):
-    """image(BGR) -> list of (kpts[17,2], kpt_scores[17], instance_score)"""
+    """image(BGR) -> list of"""
     if method.startswith("yolo") and not method.startswith("yolox"):  # ultralytics: yolo11n-pose など
         from ultralytics import YOLO
         model = YOLO(method + ".pt")  # 実行したディレクトリにダウンロードされる

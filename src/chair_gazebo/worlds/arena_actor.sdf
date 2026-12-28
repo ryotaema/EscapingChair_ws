@@ -1,9 +1,5 @@
 <?xml version="1.0"?>
-<!--
-  簡易会場（決まった軌道を歩く人アクター版。認識モデルの見た目確認用）: 8 m x 6 m の囲い。椅子は原点に +x（座面の前）向きで置く。
-  人アクターは前方から歩いて来て、座面の前で立ち止まり、引き返すのをループする。
-  アクターのメッシュは初回起動時に Fuel からダウンロードされる（以降はキャッシュ）。
--->
+<!-- 簡易会場: 8 m x 6 m の囲い． -->
 <sdf version="1.8">
   <world name="arena">
     <physics name="1ms" type="ignored">
@@ -58,7 +54,7 @@
       </link>
     </model>
 
-    <!-- 人: 前方 4 m から歩いて来て座面の前（x=0.9）で 4 秒立ち止まり、引き返す。周期 16 秒 -->
+    <!-- 人: 前方 4 m から歩いて来て座面の前（x=0.9）で 4 秒立ち止まり，引き返す．周期 16 秒 -->
     <actor name="person">
       <skin>
         <filename>https://fuel.gazebosim.org/1.0/Mingfei/models/actor/tip/files/meshes/walk.dae</filename>

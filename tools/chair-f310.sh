@@ -3,7 +3,7 @@
 set -euo pipefail
 root_cmd=(wsl.exe -d "${WSL_DISTRO_NAME:?}" -u root --exec)
 unit=chair-f310.service
-# USB をつなぎ直しても xboxdrv が古い仮想パッドを残すことがある。
+# USB をつなぎ直しても xboxdrv が古い仮想パッドを残すことがある．
 if systemctl is-active --quiet "$unit"; then
     pid=$(systemctl show "$unit" -p MainPID --value)
     previous=$(journalctl -b -u "$unit" "_PID=$pid" -o cat --no-pager |

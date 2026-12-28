@@ -1,8 +1,5 @@
 #!/bin/bash
-# 姿勢推定モデルを順に計測する。
-#   GPU: 人物の写った COCO val2017 全画像（2,346 枚）で精度と処理時間
-#   CPU: 処理時間を見るため 200 枚
-# usage: COCO_DIR=~/datasets/coco PY=path/to/venv/bin/python ./run_all.sh
+# 姿勢推定モデルを順に計測する．
 cd "$(dirname "$0")"
 PY=${PY:-python3}
 # onnxruntime-gpu が pip の CUDA / cuDNN（torch と一緒に入るもの）を見つけられるようにする

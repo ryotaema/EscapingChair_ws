@@ -1,4 +1,4 @@
-"""確認用の重ね描き（骨格・対象・距離・腰の高さ・判定）。"""
+"""確認用の重ね描き．"""
 from __future__ import annotations
 
 import math

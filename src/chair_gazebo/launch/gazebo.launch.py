@@ -1,8 +1,4 @@
-"""Gazebo（Fortress）を起動して椅子をスポーンし、ROS とブリッジする。
-
-  ros2 launch chair_gazebo gazebo.launch.py            # GUI あり
-  ros2 launch chair_gazebo gazebo.launch.py gui:=false # サーバのみ（ヘッドレス）
-"""
+"""Gazebo（Fortress）を起動して椅子をスポーンし，ROS とブリッジする．"""
 import os
 
 import xacro

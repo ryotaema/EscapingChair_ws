@@ -1,14 +1,4 @@
-"""1 人ぶんの関節（画像座標）から、base_link 座標系での位置と腰の高さを求める。
-
-距離は次の方法のうち使えるものをすべて計算し、いちばん近いものを採る。
-  ground    : 足首の視線と床（足首の高さ）の交点。腰が足首の真上にあると仮定する
-  torso     : 肩と腰の視線から、胴（鉛直・長さは仮定値）が収まる距離を解く
-  hip_width : 左右の腰の間隔（仮定値）を物差しにする（近距離で腰から下しか写らないとき）
-物差しはどれも遠めに外れる（横を向くと腰幅が縮む、前かがみで胴が縮む）。
-ground は人が直立していないと前後どちらにも外れる（座ると足が前に出る）ので、
-足首から求めた腰が ground_upright_min_hip_m より低ければ物差しの推定を優先する。
-腰の高さは、採った距離で腰の視線をたどった点の高さ。
-"""
+"""1 人ぶんの関節（画像座標）から，base_link 座標系での位置と腰の高さを求める．"""
 from __future__ import annotations
 
 import math
@@ -50,7 +40,7 @@ def measure(kpts: np.ndarray, scores: np.ndarray, cam: CameraModel, p: Perceptio
     m.confidence = float(scores[vis].mean())
 
     inside = vis & _inside(kpts, cam, p.edge_margin_px)
-    # 見切れの判定と外接矩形は実際の画像の座標で、距離などの幾何は歪みを補正した座標で行う
+    # 見切れの判定と外接矩形は実際の画像の座標で，距離などの幾何は歪みを補正した座標で行う
     kpts = cam.undistort(kpts)
     hips = [j for j in (L_HIP, R_HIP) if vis[j]]
     hip_px = kpts[hips].mean(axis=0) if hips else None
@@ -66,7 +56,7 @@ def measure(kpts: np.ndarray, scores: np.ndarray, cam: CameraModel, p: Perceptio
         if feet is not None:
             cands.append((math.hypot(*(feet[:2] - cam.position[:2])), "ground"))
 
-    # 2) 胴の長さ: 胴が鉛直だと仮定し、肩と腰の視線の高さの差が胴の長さになる水平距離を解く
+    # 2) 胴の長さ: 胴が鉛直だと仮定し，肩と腰の視線の高さの差が胴の長さになる水平距離を解く
     if hip_px is not None and inside[L_SH] and inside[R_SH] and all(inside[hips]):
         sh_px = kpts[[L_SH, R_SH]].mean(axis=0)
         if np.linalg.norm(sh_px - hip_px) >= p.min_ruler_px:
@@ -83,14 +73,13 @@ def measure(kpts: np.ndarray, scores: np.ndarray, cam: CameraModel, p: Perceptio
 
     if not cands:
         return m
-    # 足首から求めた腰が低い = 直立していない（足が前後に出ている）ので、物差しの推定があればそちらを使う
+    # 足首から求めた腰が低い = 直立していない（足が前後に出ている）ので，物差しの推定があればそちらを使う
     rulers = [c for c in cands if c[1] != "ground"]
     if rulers and hip_px is not None and len(rulers) < len(cands):
         g = next(c for c in cands if c[1] == "ground")
         if cam.point_at_horizontal_distance(*hip_px, g[0])[2] < p.ground_upright_min_hip_m:
             cands = rulers
-    # どの推定も外れるときは遠めに外れる（しゃがむと足が前に出る・横向きで腰幅が縮む・前かがみで胴が縮む）
-    # ので、いちばん近いものを採る
+    # どの推定も外れるときは遠めに外れる ので，いちばん近いものを採る
     horiz, m.source = min(cands)
     if hip_px is not None:
         hip_3d = cam.point_at_horizontal_distance(*hip_px, horiz)

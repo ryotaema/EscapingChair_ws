@@ -15,10 +15,10 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='ryota',
-    maintainer_email='ryota.ema9646@gmail.com',
+    maintainer='ryotaema',
+    maintainer_email='147678932+ryotaema@users.noreply.github.com',
     description='ハード・カメラなしで動かすための疑似認識とモックハードウェア',
-    license='TBD',
+    license='MIT',
     entry_points={
         'console_scripts': [
             'fake_perception = chair_fake.fake_perception:main',

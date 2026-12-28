@@ -1,4 +1,4 @@
-"""ChairBehavior を ROS 2 に接続するノード。ロジックは core/ に置き、ここは入出力の変換だけ。"""
+"""ChairBehavior を ROS 2 に接続するノード．"""
 from __future__ import annotations
 
 import dataclasses
@@ -55,11 +55,9 @@ class BehaviorNode(Node):
     def __init__(self):
         super().__init__("behavior")
         # WSL の /mnt/c では rclpy の初回ログで呼び出し元の探索に数秒かかる．
-        # 安全信号の購読・制御タイマー開始前に済ませ，AUTO 移行中の停止を防ぐ．
         self.get_logger().info("行動制御を初期化中")
         params = self._declare_params()
-        # WSL の時刻補正で受信間隔が飛ばないよう、実機はタイマーと経過時間を単調時計にそろえる。
-        # シミュレーションは /clock に追従し、メッセージのヘッダは常に ROS 時刻を使う。
+        # WSL の時刻補正で受信間隔が飛ばないよう，実機はタイマーと経過時間を単調時計にそろえる．
         self._control_clock = (self.get_clock() if self.get_parameter("use_sim_time").value
                                else Clock(clock_type=ClockType.STEADY_TIME))
         self.behavior = ChairBehavior(params, _RosActuators(self))

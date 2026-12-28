@@ -1,13 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" ?>
-<!--
-  Fast DDS（ROS 2 Humble の既定の通信層）の設定．
-  同じ PC の中で使う共有メモリの大きさを 512 KB（既定）→ 16 MB にする．
-  640x480 の画像（約 0.9 MB）は既定の 512 KB に入らず，届くのが遅れたりまとまったりして fps が落ちる（docs/dds_image_transport.md）．
-
-  perception.launch.py と sim.launch.py が FASTRTPS_DEFAULT_PROFILES_FILE でこのファイルを渡す．
-  効くのは「送る側」のプロセス（画像なら camera_node，debug_image なら perception_node）．
-  16 MB は 1920x1080 の bgr8（約 6.2 MB）まで余裕がある大きさ．/dev/shm に 16 MB のファイルができる．
--->
+<!-- Fast DDSの設定． -->
 <profiles xmlns="http://www.eprosima.com/XMLSchemas/fastRTPS_Profiles">
   <transport_descriptors>
     <transport_descriptor>

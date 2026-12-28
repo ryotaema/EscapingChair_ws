@@ -1,8 +1,4 @@
-"""chair_gui.py 用：voice.yaml の決まったセリフ（lines）を読み書きし，試しに鳴らす．ROS は使わない．
-
-書くときは lines: の中の「種類: [...]」の行だけを書き換える（コメント・ほかの設定・並びはそのまま）．
-試しに鳴らす音声は voice_node と同じ作り方（chair_voice/clients.py の Voicevox．話者・声の加工も同じ）．
-"""
+"""chair_gui.py 用：voice.yaml の決まったセリフ（lines）を読み書きし，試しに鳴らす．"""
 import json
 import os
 import re
@@ -52,9 +48,7 @@ def voicevox_url(path=None) -> str:
 
 
 def _split_value(text):
-    """「[...]  # コメント」→ (値, 値の list, コメント)．読めなければ (None, None, '')．
-    YAML はコメントを付けたままでも同じ値に読めるので，全体と同じ値に読める一番短いところまでを値とする
-    （値の中の「 #」はコメントとみなさない）"""
+    """「[...]  # コメント」→ (値, 値の list, コメント)．"""
     try:
         full = yaml.safe_load(text)
     except yaml.YAMLError:
@@ -71,12 +65,12 @@ def _split_value(text):
 
 
 def format_value(items) -> str:
-    # 空にすると ROS のパラメータが空の配列になって読めないので，[""] にする（voice_node は空の文字列を言わない）
+    # 空にすると ROS のパラメータが空の配列になって読めないので，[""] にする
     return json.dumps(list(items) or [''], ensure_ascii=False)
 
 
 def write_lines(new: dict, path=None) -> None:
-    """lines: の中の種類ごとの行を new の値で書き換える．無い種類は lines: の最後に足す"""
+    """lines: の中の種類ごとの行を new の値で書き換える．"""
     path = path or VOICE_YAML
     with open(path) as f:
         rows = f.read().split('\n')
@@ -131,7 +125,7 @@ _vv = None
 
 
 def _voicevox(url):
-    """voice_node と同じ Voicevox（話者・声の加工）．chair_voice を ROS なしで読み込む"""
+    """voice_node と同じ Voicevox（話者・声の加工）．"""
     global _vv
     if _vv is None or _vv.url != url.rstrip('/'):
         pkg = os.path.join(SRC, 'chair_voice')
@@ -143,7 +137,7 @@ def _voicevox(url):
 
 
 def preview(text, done, url=None):
-    """text を VOICEVOX で音声にして鳴らす（裏で動く）．終わったら done(エラーの文字列．なければ '') を呼ぶ"""
+    """text を VOICEVOX で音声にして鳴らす（裏で動く）．"""
     def run():
         try:
             wav = _voicevox(url or voicevox_url()).synth(text)
@@ -162,8 +156,7 @@ def preview(text, done, url=None):
 
 
 def prepare(texts, done, url=None):
-    """決まったセリフの音声を作ってとっておく（裏で動く）．voice_node の起動がすぐ済み，その間に認識が遅くならない．
-    終わったら done(新しく作った数, エラーの文字列．なければ '') を呼ぶ"""
+    """決まったセリフの音声を作ってとっておく（裏で動く）．"""
     def run():
         n = 0
         try:

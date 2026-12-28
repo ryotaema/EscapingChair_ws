@@ -1,18 +1,4 @@
-"""run.py の結果を，COCO の説明文と物を正解にして採点する．
-
-  python3 tools/voice_eval/score.py ~/datasets/voice_eval/set ~/datasets/voice_eval/out
-
-正解は説明文から拾うので「書いていない＝ない」とは限らない（説明文は特徴をすべては書かない）．
-そのため「作り話」は多めに出る．目で確かめた結果で補正して読む（README）．
-
-  壊れ       「????」など
-  特徴あり   色か物（服，帽子，メガネ，持ち物など）に触れた
-  作り話     触れた持ち物・小物（マスク，メガネ，帽子，スマホ，ポニーテールなど）が正解にない
-  例文まね   例文の特徴（ポニーテール，お団子，白マスク，黒パーカー，スマホ）を使い，それが正解にない
-  色が合う   色に触れたもののうち，説明文の色と合う（説明文に色があるものだけ）
-  逆         「座れてる」など，座れなかったのと逆のことを言う
-  長さ       10〜30 字
-"""
+"""run.py の結果を，COCO の説明文と物を正解にして採点する．"""
 import argparse
 import collections
 import glob
@@ -98,7 +84,7 @@ def gt_concepts(g):
 
 def line_concepts(s):
     found, rest = set(), s
-    for w in sorted(JP, key=len, reverse=True):  # 長い言葉から（サングラス → グラス と二重に数えない）
+    for w in sorted(JP, key=len, reverse=True):  # 長い言葉から
         if w in rest:
             found.add(JP[w])
             rest = rest.replace(w, '')

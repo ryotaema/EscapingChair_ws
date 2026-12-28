@@ -1,12 +1,11 @@
-// PC ⇔ Pico のフレーム（COBS ＋ CRC-16/CCITT-FALSE）．仕様は protocol.md．
-// ハードに依存しない（PC 上のテストでもそのまま使う）．
+// PC ⇔ Pico のフレーム．
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 
 #define PROTO_VERSION 1
-#define PROTO_MAX_RAW 64                                  // type ＋ seq ＋ payload ＋ crc の上限
+#define PROTO_MAX_RAW 64  // type ＋ seq ＋ payload ＋ crc の上限
 #define PROTO_MAX_ENCODED (PROTO_MAX_RAW + PROTO_MAX_RAW / 254 + 2)  // COBS ＋ 区切りの 0x00
 
 // PC → Pico

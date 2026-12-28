@@ -1,15 +1,4 @@
-"""Gazebo 上の人（person モデル）を動かし、その真値から PersonState を出す疑似認識ノード。
-
-椅子が逃げても追いかけて、次のような状況をランダムに作る。
-  - sit          : 近づいて背を向け、腰を下ろす（椅子が逃げていれば尻もち）
-  - feint_stop   : 近づいて立ち止まり、しばらくして去る
-  - feint_crouch : しゃがみかけて立ち上がる（その後、本当に座ることもある）
-  - pass_by      : 椅子の前を素通りする
-尻もちの後は、確率 chase_prob で起き上がって追いかける。
-
-PersonState は真値に画角・検出漏れ・距離ノイズを加えたもの（認識ノードができるまでの代用）。
-フェーズが変わるたびに sim_person/event（JSON 文字列）を出す（sim_monitor が評価に使う）。
-"""
+"""Gazebo 上の人（person モデル）を動かし，その真値から PersonState を出す疑似認識ノード．"""
 import json
 import math
 import random
@@ -154,7 +143,7 @@ class SimPerson(Node):
         return self._now() - self.phase_start
 
     def _move_hip(self, to: float, duration: float) -> None:
-        """腰の高さを duration 秒かけて to へ（フェーズが変わっても補間は続く）。"""
+        """腰の高さを duration 秒かけて to へ（フェーズが変わっても補間は続く）．"""
         self.hip_from, self.hip_to, self.hip_duration = self.hip, to, max(duration, 1e-3)
         self.hip_t0 = self._now()
 
@@ -187,7 +176,7 @@ class SimPerson(Node):
 
     # ---------- 移動 ----------
     def _drive_to(self, tx: float, ty: float, speed: float, tol: float = 0.08) -> bool:
-        """目標へ向かう速度を返す。到着したら True。"""
+        """目標へ向かう速度を返す．"""
         dx, dy = tx - self.me.x, ty - self.me.y
         dist = math.hypot(dx, dy)
         if dist < tol:
@@ -246,7 +235,7 @@ class SimPerson(Node):
 
         elif ph == Phase.APPROACH:
             x, y = to_chair_frame(self.chair, self.me.x, self.me.y)
-            # 横や後ろから来たときは椅子をすり抜けないよう、いったん前方に回り込む
+            # 横や後ろから来たときは椅子をすり抜けないよう，いったん前方に回り込む
             speed = self.chase_speed if self.chasing else self.walk_speed
             if x > 0.3:
                 if self._drive_to(*from_chair_frame(self.chair, STAND_X, 0.0), speed):

@@ -1,4 +1,4 @@
-"""Ollama（画像 → セリフ），VOICEVOX（セリフ → 音声），音を鳴らす．ROS に依存しない．"""
+"""Ollama（画像 → セリフ），VOICEVOX（セリフ → 音声），音を鳴らす．"""
 import base64
 import hashlib
 import os
@@ -51,8 +51,8 @@ class Ollama:
         self.timeout_s = timeout_s
 
     def warm_up(self, *, image_size=512, feature_prompt=''):
-        """カメラを使わず、本番と同じ長辺の縦長画像で画像処理と回答生成を準備する。"""
-        # 画像を送る前にモデルだけ読み込む。
+        """カメラを使わず，本番と同じ長辺の縦長画像で画像処理と回答生成を準備する．"""
+        # 画像を送る前にモデルだけ読み込む．
         load = requests.post(f'{self.url}/api/generate', json={
             'model': self.model, 'stream': False, 'keep_alive': self.keep_alive,
             'options': self.options}, timeout=180)
@@ -71,7 +71,7 @@ class Ollama:
             raise RuntimeError(result.get('error') or 'Ollama の準備が完了しませんでした')
 
     def gpu_status(self, timeout=0.5):
-        """指定したモデルとコンテキスト長で全量が GPU に載る場合だけ許可する。"""
+        """指定したモデルとコンテキスト長で全量が GPU に載る場合だけ許可する．"""
         response = requests.get(f'{self.url}/api/ps', timeout=timeout)
         response.raise_for_status()
         name = self.model if ':' in self.model.split('/')[-1] else self.model + ':latest'
@@ -96,7 +96,7 @@ class Ollama:
         requests.post(f'{self.url}/api/generate', json={'model': self.model, 'keep_alive': 0}, timeout=30)
 
     def generate(self, prompt: str, image_b64: str, system=None, timeout_s=None, **options) -> str:
-        """system: None なら system_prompt．timeout_s: この 1 回だけの制限時間．options: num_predict や temperature を変えるとき"""
+        """system: None なら system_prompt．"""
         budget = min(self.timeout_s, timeout_s or self.timeout_s)
         deadline = time.monotonic() + budget
         self.require_gpu(timeout=min(0.5, budget))
@@ -196,8 +196,7 @@ class Voicevox:
 
         return wav
 
-# WSLg の paplay が音声の途中で正常終了する場合があるため，
-# Windows ランチャーでは WAV を標準入力から Windows に渡す．
+# WSLg の paplay が音声の途中で正常終了する場合があるため， Windows ランチャーでは WAV を標準入力から Windows に渡す．
 _WINDOWS_PLAYER = [
     'powershell.exe', '-NoProfile', '-NonInteractive', '-Command',
     "$ErrorActionPreference='Stop'; $m=New-Object IO.MemoryStream; "
@@ -207,7 +206,7 @@ _WINDOWS_PLAYER = [
 
 
 def find_player(cmd: str = '') -> list:
-    """WAV を鳴らすコマンド．指定がなければ paplay（PulseAudio・PipeWire・WSLg），なければ aplay"""
+    """WAV を鳴らすコマンド．"""
     if cmd:
         return cmd.split()
     if os.getenv('CHAIR_WINDOWS_AUDIO') == '1' and shutil.which('powershell.exe'):
@@ -219,7 +218,7 @@ def find_player(cmd: str = '') -> list:
 
 
 class Player:
-    """WAV を鳴らす．start で鳴らし始め，wait で終わるまで待ち，stop で止める"""
+    """WAV を鳴らす．"""
 
     def __init__(self, cmd: list):
         self.cmd = cmd
@@ -241,7 +240,7 @@ class Player:
         self.proc = subprocess.Popen(self.cmd + [self.path], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
 
     def wait(self) -> str:
-        """終わるまで待つ．失敗したらエラーの文を返す"""
+        """終わるまで待つ．"""
         err = ''
         if self.proc is not None:
             _, stderr = self.proc.communicate()
@@ -257,7 +256,7 @@ class Player:
         return err
 
     def interrupt(self):
-        """鳴っている音を止める（別のスレッドから呼んでよい．後始末は鳴らしているスレッドの wait がする）"""
+        """鳴っている音を止める"""
         proc = self.proc
         if proc is not None and proc.poll() is None:
             proc.terminate()

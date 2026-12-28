@@ -1,8 +1,4 @@
-"""ESCAPE 状態の中身の BT。
-
-BT は結果（SUCCESS / FAILURE / RUNNING）を返すだけで、状態遷移は上位 FSM が決める。
-ノードは py_trees の Blackboard ではなく ChairContext を直接参照する。
-"""
+"""ESCAPE 状態の中身の BT．"""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
@@ -16,7 +12,7 @@ if TYPE_CHECKING:
 
 
 class DriveAway(py_trees.behaviour.Behaviour):
-    """一定速度で一定時間走る。暫定: オドメトリが入ったら距離ベースにする。"""
+    """一定速度で一定時間走る．"""
 
     def __init__(self, ctx: "ChairContext", name: str = "DriveAway"):
         super().__init__(name)
@@ -36,11 +32,7 @@ class DriveAway(py_trees.behaviour.Behaviour):
 
 
 class EjectCushion(py_trees.behaviour.Behaviour):
-    """座布団を 1 回だけ射出する。射出済みフラグは指令した時点で立てる（結果によらず二重射出しない）。
-
-    座布団は人がけがをしないためのものなので，既定では逃走と同時に出す．
-    eject_confirm_s > 0 なら，逃走開始からその時間たっても座る兆候（または尻もち・着座）が続くときだけ射出する．
-    """
+    """座布団を 1 回だけ射出する．"""
 
     def __init__(self, ctx: "ChairContext", name: str = "EjectCushion"):
         super().__init__(name)
@@ -80,7 +72,7 @@ class EjectCushion(py_trees.behaviour.Behaviour):
 
 
 def build_escape_tree(ctx: "ChairContext") -> py_trees.behaviour.Behaviour:
-    # 逃走パターンを増やすときは、この上に Selector を置いて条件で選ぶ
+    # 逃走パターンを増やすときは，この上に Selector を置いて条件で選ぶ
     return py_trees.composites.Parallel(
         name="RunAndEject",
         policy=ParallelPolicy.SuccessOnAll(synchronise=True),

@@ -73,8 +73,7 @@ static void test_frame(void) {
     CHECK(proto_rx_feed(&rx, 0, &msg) == PROTO_ERR);
 }
 
-// ---------- control ----------
-// 簡単なモーターのモデル: START が ON なら回る．OFF にしてから DECEL_MS で止まる．
+// ---------- control ---------- 簡単なモーターのモデル: START が ON なら回る．
 #define DECEL_MS 50
 typedef struct {
     ctl_t c;
@@ -175,8 +174,7 @@ static void test_reverse(void) {
     drive(&s, 1500, 0, 0);
     sim_run(&s, 20);
     CHECK(s.out.start[0] && s.out.cw[0]);
-    // 逆向きの指令 → まず START OFF．回っている間は CW のまま
-    // → 止まって（SPEED が 100 ms 来ない）から向きを変え，10 ms 後に START ON
+    // 逆向きの指令 → まず START OFF．
     uint32_t t0 = s.in.now_ms;
     int t_cw = -1, t_start = -1;
     bool changing_seen = false;
@@ -418,7 +416,7 @@ static void test_cyl(void) {
     ctl_on_cyl(&s.c, CYL_EXTEND, 250, 100);
     sim_run(&s, 1);
     CHECK(CYL_FWD(s) && (ctl_state_bits(&s.c) & ST_CYL_MOVING));
-    for (int k = 0; k < 4; k++) { drive(&s, 0, 0, 0); sim_run(&s, 60); }   // 240 ms
+    for (int k = 0; k < 4; k++) { drive(&s, 0, 0, 0); sim_run(&s, 60); }  // 240 ms
     CHECK(CYL_FWD(s));
     drive(&s, 0, 0, 0);
     sim_run(&s, 15);
@@ -482,7 +480,7 @@ static void test_cyl_duty(void) {
     ctl_on_cyl(&s.c, CYL_EXTEND, 0, 40);
     sim_run(&s, 1);
     CHECK(s.out.cyl_in1 && !s.out.cyl_in2 && s.out.cyl_duty == 40);
-    ctl_on_cyl(&s.c, CYL_EXTEND, 0, 0);    // 0 は 100 と同じ
+    ctl_on_cyl(&s.c, CYL_EXTEND, 0, 0);  // 0 は 100 と同じ
     sim_run(&s, 1);
     CHECK(s.out.cyl_duty == 100);
     ctl_on_cyl(&s.c, CYL_EXTEND, 0, 250);  // 100 を超えたら 100

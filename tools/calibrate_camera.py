@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-"""チェスボードでカメラの内部パラメータとレンズ歪みを求め，ROS の camera_calibration と同じ形式の YAML に書く．
-
-  # Webカメラを見ながら撮る（スペースで 1 枚撮る，a で自動撮影の切り替え，c で計算，q で終了）
-  python3 tools/calibrate_camera.py --source 0 --board 9x6 --square 0.024 --out my_camera.yaml
-  # 撮りためた画像から
-  python3 tools/calibrate_camera.py --images calib_imgs/ --board 9x6 --square 0.024 --out my_camera.yaml
-
---board はチェスボードの「内側の角」の数（横 x 縦）．マス 10x7 の板なら 9x6．
---square はマスの一辺 [m]（内部パラメータと歪みだけなら，値が違っても結果は変わらない）．
-画角の端まで歪みを正しく求めるため，板を画面の四隅・端に寄せた画像や，傾けた画像を多めに撮る（20 枚以上）．
-解像度は認識で使うもの（camera_node の width, height。既定 640x480）にそろえる．
-出力した YAML は perception.launch.py calibration:=<YAML> で使う．
-"""
+"""チェスボードでカメラの内部パラメータとレンズ歪みを求め，ROS の camera_calibration と同じ形式の YAML に書く．"""
 from __future__ import annotations
 
 import argparse

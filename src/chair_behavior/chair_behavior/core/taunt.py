@@ -1,4 +1,4 @@
-"""煽りの発火判定。状態にはせず、遷移と現在状態を見て独立に出す。"""
+"""煽りの発火判定．"""
 from __future__ import annotations
 
 from typing import Optional
@@ -15,7 +15,7 @@ TRANSITION_TAUNTS = {
     "sit_success": TauntKind.ROBOT_LOST,
     "escaped": TauntKind.ESCAPED,
 }
-# 結果の煽りと，始めるときの一言．逃げ切った直後でも出す（taunt_min_gap_s で間引かない．1 回の逃走で 1 回ずつしか出ない）
+# 結果の煽りと，始めるときの一言．
 OUTCOME_TAUNTS = {TauntKind.FAILED_SIT, TauntKind.ROBOT_LOST, TauntKind.READY}
 PERIODIC_STATES = {"SEARCH", "WATCH"}
 

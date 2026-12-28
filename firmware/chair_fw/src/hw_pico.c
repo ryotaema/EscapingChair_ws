@@ -16,13 +16,12 @@ static const uint OUT_PINS[] = {
 static const uint ALM_PINS[M_COUNT] = {PIN_ALM_DRV_L, PIN_ALM_DRV_R, PIN_ALM_SHT_A, PIN_ALM_SHT_B};
 static const uint SPD_PINS[M_COUNT] = {PIN_SPD_DRV_L, PIN_SPD_DRV_R, PIN_SPD_SHT_A, PIN_SPD_SHT_B};
 
-// ---------- SPEED（GPIO の割り込みで数える）----------
-// 4 台 × 最大 2 kHz なので割り込みで十分（io_table.md では PIO の案だったが，時刻も取りたいので割り込みにした）．
+// ---------- SPEED（GPIO の割り込みで数える）---------- 4 台 × 最大 2 kHz なので割り込みで十分．
 typedef struct {
-    volatile int32_t count;    // 符号付き累積
-    volatile uint32_t edges;   // 符号なし累積（回転数の計算用）
-    volatile uint64_t last_us; // 最後のエッジの時刻（0 = まだ無い）
-    volatile int8_t dir;       // +1 = CW，-1 = CCW（指令している向き）
+    volatile int32_t count;  // 符号付き累積
+    volatile uint32_t edges;  // 符号なし累積（回転数の計算用）
+    volatile uint64_t last_us;  // 最後のエッジの時刻（0 = まだ無い）
+    volatile int8_t dir;  // +1 = CW，-1 = CCW（指令している向き）
 } speed_ch_t;
 static speed_ch_t g_spd[M_COUNT];
 
@@ -55,7 +54,7 @@ static void dac_write(int ch, uint16_t mv) {
 // ---------- サーボ（50 Hz，1 µs 刻み）----------
 static uint g_servo_slice, g_servo_chan;
 
-// ---------- 電動シリンダ（TB6643KQ．GP0 と GP9 は別々の PWM スライス）----------
+// ---------- 電動シリンダ----------
 static uint16_t g_cyl_top;  // PWM の 1 周期のカウント − 1
 
 static void cyl_pin_init(uint pin) {
@@ -100,8 +99,7 @@ void hw_init(void) {
     dac_write(1, 0);
     g_dac_mv[0] = g_dac_mv[1] = 0;
 
-    // 入力．外付けの 4.7 kΩ でプルアップしているが，内蔵も入れておく
-    // （基板をつないでいないときに「アラーム」と読めるように＝安全側）．
+    // 入力．
     for (int i = 0; i < M_COUNT; i++) {
         gpio_init(ALM_PINS[i]);
         gpio_set_dir(ALM_PINS[i], GPIO_IN);
@@ -191,9 +189,9 @@ static uint16_t adc_to_mv(uint32_t filt16, uint32_t num, uint32_t den) {
 void hw_read(ctl_in_t *in) {
     for (int i = 0; i < M_COUNT; i++) in->alarm[i] = gpio_get(ALM_PINS[i]);  // 正常 = Low
 #if !USE_SHOOTER
-    in->alarm[M_SHT_A] = in->alarm[M_SHT_B] = false;  // つないでいないので開放（プルアップで High）になる．読まない
+    in->alarm[M_SHT_A] = in->alarm[M_SHT_B] = false;  // つないでいないので開放（プルアップで High）になる．
 #endif
-    in->pz = !gpio_get(PIN_PZ_IN);  // 検出 = Low（PZ-M11 の動作モードによる）
+    in->pz = !gpio_get(PIN_PZ_IN);  // 検出 = Low
 
     uint64_t now = time_us_64();
     for (int i = 0; i < M_COUNT; i++) {

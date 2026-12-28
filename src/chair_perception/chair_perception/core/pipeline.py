@@ -1,7 +1,4 @@
-"""関節の検出結果 1 フレームぶん → 人ごとの特徴量・判定と、PersonState の対象 1 人。
-
-画像を使わないので、録画した関節データの再処理（perception_replay）にもそのまま使える。
-"""
+"""関節の検出結果 1 フレームぶん → 人ごとの特徴量・判定と，PersonState の対象 1 人．"""
 from __future__ import annotations
 
 import math
@@ -44,7 +41,7 @@ class Pipeline:
         self._target_id: Optional[int] = None
 
     def process(self, t: float, keypoints, scores) -> FrameResult:
-        """keypoints: (N, 17, 2)、scores: (N, 17)。t は画像のタイムスタンプ [s]"""
+        """keypoints: (N, 17, 2)，scores: (N, 17)．"""
         cands = []
         for k, s in zip(keypoints, scores):
             m = measure(k, s, self.camera, self.p)
@@ -60,7 +57,7 @@ class Pipeline:
         return out
 
     def _select_target(self, people: list) -> int:
-        """いちばん近い人。今の対象より target_switch_margin_m 以上近い人がいるときだけ切り替える"""
+        """いちばん近い人．"""
         if not people:
             self._target_id = None
             return -1

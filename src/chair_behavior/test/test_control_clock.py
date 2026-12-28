@@ -1,4 +1,4 @@
-"""ROS の時計だけを使い、実機への配信・システム時刻変更なしで安全判定を検証する。"""
+"""ROS の時計だけを使い，実機への配信・システム時刻変更なしで安全判定を検証する．"""
 from unittest.mock import Mock, patch
 
 import pytest
@@ -12,7 +12,7 @@ from chair_behavior.behavior_node import BehaviorNode, SafetyStatus
 
 @pytest.fixture
 def make_node(monkeypatch):
-    # DDS に接続せず、実際のノードの初期化とコールバックを通す。
+    # DDS に接続せず，実際のノードの初期化とコールバックを通す．
     def make(sim):
         node = BehaviorNode.__new__(BehaviorNode)
         for name in ("get_logger", "get_parameter", "get_clock", "create_subscription",

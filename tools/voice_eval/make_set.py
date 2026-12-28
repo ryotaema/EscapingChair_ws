@@ -1,12 +1,4 @@
-"""COCO val2017 から，人がはっきり写った画像を選んで切り抜き，評価用のセットを作る．
-
-  python3 tools/voice_eval/make_set.py ~/datasets/coco ~/datasets/voice_eval/set -n 150
-
-切り抜きは voice_node と同じ（人の枠を crop_box で 25% 広げる）．正解（gt.jsonl）は
-  captions  COCO の説明文（5 つ）．服の色，帽子，メガネなどが書いてあることが多い
-  objects   人の枠と重なる COCO の物（cell phone，backpack，handbag，tie，umbrella など）
-COCO の注釈は CC BY 4.0．画像は Flickr の各ライセンス（リポジトリには入れない）．
-"""
+"""COCO val2017 から，人がはっきり写った画像を選んで切り抜き，評価用のセットを作る．"""
 import argparse
 import json
 import os

@@ -1,11 +1,5 @@
 <?xml version="1.0"?>
-<!--
-  逃げる椅子の簡易モデル（Gazebo Fortress 用）。
-  寸法は material/仮置き_0.stp から拾った暫定値。機体が更新されたら下の property を直す。
-
-  座標系: base_link = 左右駆動輪の中点の床面。+x = 座面の前（人が来る側）、+y = 左、+z = 上。
-  CAD → base_link の変換: x = 339 - y_cad, y = x_cad, z = z_cad + 430 [mm]
--->
+<!-- 逃げる椅子の簡易モデル． -->
 <robot name="escaping_chair" xmlns:xacro="http://www.ros.org/wiki/xacro">
 
   <!-- ===== 寸法 [m] / 質量 [kg] ===== -->
@@ -20,7 +14,7 @@
   <xacro:property name="frame_z_min" value="0.04"/>
   <xacro:property name="seat_height" value="0.44"/>
   <xacro:property name="backrest_top" value="0.84"/>
-  <xacro:property name="body_mass" value="12.0"/>       <!-- 仮。フレーム・モーター・電池・PC込みの見積もり -->
+  <xacro:property name="body_mass" value="12.0"/>       <!-- 仮．フレーム・モーター・電池・PC込みの見積もり -->
 
   <xacro:property name="caster_x" value="0.311"/>       <!-- STC25 の位置 -->
   <xacro:property name="caster_y" value="0.21"/>
@@ -30,7 +24,7 @@
   <xacro:property name="camera_x" value="-0.07"/>
   <xacro:property name="camera_z" value="0.86"/>
   <xacro:property name="camera_pitch" value="0.35"/>    <!-- 下向き [rad] ≈ 20° -->
-  <xacro:property name="camera_hfov" value="1.187"/>    <!-- 水平 68°（Innomaker U20CAM-1080P-S1 を 640x480 で使うときのキャリブレーションの値．仕様の 103° より狭い） -->
+  <xacro:property name="camera_hfov" value="1.187"/>    <!-- 水平 68° -->
 
   <xacro:macro name="box_inertia" params="m x y z">
     <inertia ixx="${m*(y*y+z*z)/12}" ixy="0" ixz="0" iyy="${m*(x*x+z*z)/12}" iyz="0" izz="${m*(x*x+y*y)/12}"/>
@@ -148,7 +142,7 @@
     <child link="front_camera_link"/>
     <origin xyz="${camera_x} 0 ${camera_z}" rpy="0 ${camera_pitch} 0"/>
   </joint>
-  <!-- 画像処理用の光学座標系（z 前、x 右、y 下） -->
+  <!-- 画像処理用の光学座標系（z 前，x 右，y 下） -->
   <link name="front_camera_optical_frame"/>
   <joint name="front_camera_optical_joint" type="fixed">
     <parent link="front_camera_link"/>
@@ -188,7 +182,7 @@
       <child_frame_id>base_link</child_frame_id>
       <odom_publisher_frequency>30</odom_publisher_frequency>
     </plugin>
-    <!-- sim 専用の真値（車輪オドメトリと違い、壁にぶつかってもずれない） -->
+    <!-- sim 専用の真値（車輪オドメトリと違い，壁にぶつかってもずれない） -->
     <plugin filename="ignition-gazebo-odometry-publisher-system" name="ignition::gazebo::systems::OdometryPublisher">
       <odom_frame>world</odom_frame>
       <robot_base_frame>base_link</robot_base_frame>

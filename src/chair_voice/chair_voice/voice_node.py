@@ -1,19 +1,4 @@
-"""椅子がしゃべるノード．behavior の煽りの合図（voice/taunt）を受けて，セリフを作って鳴らす．
-
-  入力   voice/taunt（TauntEvent）              いつ何を言うか（behavior が出す）
-         front_camera/image_raw/compressed      カメラの画像（perception と同じカメラを，トピックでもらう）
-         perception/detections                  人の枠（あれば，対象の人だけ切り抜いてモデルに見せる）
-         behavior/state                         逃げ始めたときに画像をとっておく
-  出力   音（paplay か aplay），voice/said（String．言ったセリフ）
-
-種類ごとに言うことは voice.yaml で決める（core.py の説明）．逃げ切ったとき（escaped）は
-実機の既定では骨格と画像から CPU で服の色を読み，作り置きの一言を鳴らす．
-escape_color_template が空のときは先に一言鳴らしながら Ollama に問い合わせる．
-画像は，逃げ始めたとき（behavior/state が ESCAPE になったとき）に，それまでの数秒から特徴がよく見える 1 枚を選んで
-とっておき，逃げ終わってから見せる（逃げる処理と重ならないように．逃げ終わった後は人が遠いか，写っていない）．
-think_timeout_s までに特徴が取れなければ，決まったセリフにする．
-しゃべっている間に来た合図は捨てる．ただし「座られた」（robot_lost）は，言いかけをやめてそちらを言う．
-"""
+"""椅子がしゃべるノード．"""
 import base64
 import json
 import os
@@ -38,7 +23,7 @@ from .core import (KIND_READY, KIND_ROBOT_LOST, KINDS, Plan, Planner, Snapshot, 
                    crop_box, head_from_english, held_from_english, is_broken, look_score, normalize_top, parse_words)
 
 SNAPSHOT_KINDS = ('escaped', 'failed_sit')    # 逃げ始めたときの画像を使う種類（ボタンは今の画像）
-ESCAPE_NEAR = ('WATCH', 'WARY', 'ESCAPE')     # この間は音声の作り置きを休む（CPU を認識に使い，逃げるのを遅らせない）
+ESCAPE_NEAR = ('WATCH', 'WARY', 'ESCAPE')     # この間は音声の作り置きを休む
 
 
 class VoiceNode(Node):
@@ -70,7 +55,7 @@ class VoiceNode(Node):
         self.head_words = parse_words(texts('head_words'))
         self.distinct_words = texts('distinct_words')
         self.both_ratio = p('both_ratio', 0.2).value
-        self.last_choice = {}    # 人の番号（track_id）→ 前に呼んだもの（top / held / both）
+        self.last_choice = {}    # 人の番号（track_id）→ 前に呼んだもの
         self.target_id = None
         self.use_vlm = p('use_vlm', True).value
         self.image_size = p('image_size', 336).value
@@ -105,7 +90,7 @@ class VoiceNode(Node):
         self.state = ''          # behavior の状態
         self.keeper = SnapshotKeeper(p('snapshot_keep_s', 8.0).value)
         self.snapshot = None     # (Snapshot, 逃げ始めた時刻)
-        self.frames = deque(maxlen=30)  # (stamp, jpeg)．人の枠は少し遅れて届くので，同じ時刻の画像と組にする
+        self.frames = deque(maxlen=30)  # (stamp, jpeg)．
         self.image = None        # (jpeg, 受け取った時刻)
         self.dets = None         # (PersonDetections, 受け取った時刻)
         self.said_pub = self.create_publisher(String, 'voice/said', 10)
@@ -115,8 +100,7 @@ class VoiceNode(Node):
         self.single_prompt = text('single_prompt')
         # Ollama（GPU）で画像を見る種類．自動運転中に使うと認識と GPU を取り合い，次の逃げが遅れる
         self.ollama_kinds = set(texts('ollama_kinds')) or VoiceNode.ollama_kinds
-        # 逃げ始めた瞬間に，近づいてくる間の画像で Ollama に聞き始める（逃げている間と確認の間は認識の結果で動かないので，
-        # GPU を取り合っても逃げが遅れない）．この秒数（逃げ始めから）で締め切る．0 なら使わない
+        # 逃げ始めた瞬間に，近づいてくる間の画像で Ollama に聞き始める．
         self.early_think_s = p('early_think_s', 3.0).value
         self.early = None
         self.cycle = 0
@@ -129,7 +113,7 @@ class VoiceNode(Node):
                 self._images(True)
         self.create_subscription(RobotState, 'behavior/state', self._on_state, 10)
         self.get_logger().info(f'once_per_escape={self.once}，Ollama で画像を見る種類: {sorted(self.ollama_kinds)}')
-        # 準備中は音声ワーカーから同じモデルへの要求を重ねない。
+        # 準備中は音声ワーカーから同じモデルへの要求を重ねない．
         if self.use_vlm and (self.vlm_mode == 'feature' or any(cfg.vlm_prompt.values())):
             self.reloading = True
             threading.Thread(target=self._warm_up, daemon=True).start()
@@ -168,7 +152,7 @@ class VoiceNode(Node):
             self.get_logger().error(f'VOICEVOX につながらない（{self.voicevox.url}）: {e}')
 
     def _check_recovery(self):
-        # ROS コールバックでは通信しない。AUTO 中は画像送信直前の確認だけ行う。
+        # ROS コールバックでは通信しない．AUTO 中は画像送信直前の確認だけ行う．
         with self.lock:
             if self.state != 'MANUAL' or self.busy or self.reloading or self.thinking:
                 return
@@ -260,7 +244,7 @@ class VoiceNode(Node):
                 self.capture = Capture()
                 self._images(True)
             elif self.state == 'ESCAPE' and self.capture and self.capture.best:
-                # 接近時の画像があれば、後退中はもう画像を要求しない。
+                # 接近時の画像があれば，後退中はもう画像を要求しない．
                 self._images(False)
             elif self.state not in ('WARY', 'ESCAPE'):
                 self._images(False)
@@ -272,7 +256,7 @@ class VoiceNode(Node):
 
     # ---- 逃げ始めに Ollama に聞く ----
     def _start_early(self, cycle):
-        """lock の中で呼ぶ．答えは self.early に入る（cycle が変わったら使わない）"""
+        """lock の中で呼ぶ．"""
         if not (self.once and self.use_vlm and self.vlm_mode == 'feature' and self.early_think_s > 0
                 and 'escaped' in self.ollama_kinds):
             return
@@ -289,7 +273,7 @@ class VoiceNode(Node):
         out = early['out']
         try:
             best = None
-            while time.monotonic() < early['t0'] + 0.8:  # 逃げ始めに画像がまだなければ少し待つ（近づいてくる間の画像が普通はある）
+            while time.monotonic() < early['t0'] + 0.8:  # 逃げ始めに画像がまだなければ少し待つ
                 with self.lock:
                     if self.cycle != early['cycle']:
                         return
@@ -312,7 +296,7 @@ class VoiceNode(Node):
             early['done'].set()
 
     def _early_line(self, kind, cycle, wait):
-        """逃げ始めに聞いた答えで kind の型を埋める．なければ ''"""
+        """逃げ始めに聞いた答えで kind の型を埋める．"""
         early = self.early
         if not early or early['cycle'] != cycle:
             return ''
@@ -358,7 +342,7 @@ class VoiceNode(Node):
                 self._images(False)
 
     def _snapshot(self, kind, cycle):
-        # taunt と state は別トピック。順序が逆でも音声ワーカーだけが待つ。
+        # taunt と state は別トピック．順序が逆でも音声ワーカーだけが待つ．
         with self.lock:
             if kind == 'button':
                 if self.state in ('WARY', 'ESCAPE'):
@@ -379,10 +363,10 @@ class VoiceNode(Node):
     def _on_taunt(self, msg: TauntEvent):
         name = KINDS.get(msg.kind, f'不明 {msg.kind}')
         with self.lock:
-            # AUTO 開始は通常の発話より優先し、着席の合図はさらに優先する。
+            # AUTO 開始は通常の発話より優先し，着席の合図はさらに優先する．
             if self.pending and self.pending[0] in (KIND_READY, KIND_ROBOT_LOST) and msg.kind != KIND_ROBOT_LOST:
                 return
-            # 操作案内は再生中のセリフを止めず、直近の一件だけ待たせる。
+            # 操作案内は再生中のセリフを止めず，直近の一件だけ待たせる．
             if (self.busy and (name.startswith('pad_') or name == 'round_empty')
                     and self.active_kind != KIND_ROBOT_LOST):
                 self.pending = (msg.kind, time.monotonic(), self.cycle)
@@ -500,7 +484,7 @@ class VoiceNode(Node):
         self.get_logger().info(f'{plan.kind}: 合図から言い終わるまで {time.monotonic() - t0:.1f} 秒')
 
     def _pick_image(self, kind):
-        """モデルに見せる画像 → (画像, 人の枠, 何の画像か)．なければ None"""
+        """モデルに見せる画像 → (画像, 人の枠, 何の画像か)．"""
         now = time.monotonic()
         if kind in SNAPSHOT_KINDS and self.snapshot and now - self.snapshot[1] <= self.snapshot_max_age_s:
             s, t = self.snapshot
@@ -517,7 +501,7 @@ class VoiceNode(Node):
         return img, self._target_box(img.shape[1], img.shape[0], self.dets, False), '今の画像'
 
     def _ask(self, plan, shown, deadline, out):
-        """モデルに聞く（別のスレッド）．答えは取れた順に out に入れる"""
+        """モデルに聞く（別のスレッド）．"""
         def ask(key, prompt, **kw):
             left = deadline - time.monotonic()
             if left > 0.05 and not out['stop']:
@@ -533,7 +517,7 @@ class VoiceNode(Node):
                     if not isinstance(value, str):
                         raise ValueError(key)
                     out[key] = value
-            elif self.vlm_mode == 'feature':  # 特徴だけを答えさせる（system は使わない．短く，temperature 0 で毎回同じ答えに）
+            elif self.vlm_mode == 'feature':  # 特徴だけを答えさせる
                 ask('top', self.feature_prompt, system='', num_predict=16, temperature=0.0)
                 if self.held_prompt:  # 2 回目からは同じ画像なので，画像の処理が使い回されて速い
                     ask('held', self.held_prompt, system='', num_predict=8, temperature=0.0)
@@ -606,8 +590,7 @@ class VoiceNode(Node):
         return text
 
     def _save(self, kind, img, shown_b64, box, sec, raw, text):
-        """モデルに見せた画像と出力を残す（save_dir．調整用）．index.jsonl に 1 回 1 行．
-        カメラの画像全体（対象の人の枠を緑で描く）も _full.jpg で残す"""
+        """モデルに見せた画像と出力を残す（save_dir．調整用）．"""
         import cv2
         try:
             os.makedirs(self.save_dir, exist_ok=True)
@@ -627,7 +610,7 @@ class VoiceNode(Node):
             self.get_logger().warn(f'画像を残せない（{self.save_dir}）: {e}')
 
     def _fill(self, kind, top, held, head=''):
-        """上着・持ち物・頭から選んで型に入れる．同じ人に続けて同じものを使わない"""
+        """上着・持ち物・頭から選んで型に入れる．"""
         last = self.last_choice.get(self.target_id, '') if self.target_id is not None else ''
         choice, f, h = choose_feature(top, held, self.distinct_words, last, self.both_ratio, self.planner.rng, head)
         text = ''
@@ -645,7 +628,7 @@ class VoiceNode(Node):
         return text
 
     def _target_box(self, w, h, dets, captured):
-        """perception が選んだ対象の人の枠（画像の大きさに合わせる）．なければ None（画像全体を見せる）"""
+        """perception が選んだ対象の人の枠（画像の大きさに合わせる）．"""
         self.target_id = None
         if dets is None or (not captured and time.monotonic() - dets[1] > self.image_max_age_s):
             return None

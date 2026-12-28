@@ -90,7 +90,7 @@ def test_heights_per_count_can_be_uneven():
 
 def test_after_manual_fire_raises_by_difference_of_heights():
     s = CushionStack(per_load=3, heights_ms=[4800, 3500, 2000], home_lines=HOME, eject_lines=EJECT)
-    lines, pos, n, ready = s.plan(('eject', 'arm'))  # 残り 3 → 2 枚．位置は分からない
+    lines, pos, n, ready = s.plan(('eject', 'arm'))  # 残り 3 → 2 枚．
     assert ext(lines) == ['cyl extend 1500'] and n == 2 and ready
 
 

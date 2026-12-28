@@ -1,4 +1,4 @@
-"""実機やROSを起動せず、ボタンからGUIに渡る指令を確認する。"""
+"""実機やROSを起動せず，ボタンからGUIに渡る指令を確認する．"""
 import sys
 from pathlib import Path
 from queue import Queue
@@ -161,7 +161,7 @@ def _manual_app(app):
 
 @pytest.mark.parametrize('path', ['ROOT/MANUAL', 'ROOT/AUTO/WATCH'])
 def test_manual_drive_after_auto(app, path):
-    """AUTO から MANUAL に戻したあと，LB＋スティックで走る（AUTO 中は送らない）．LB を離すと 0 を送ってから止める"""
+    """AUTO から MANUAL に戻したあと，LB＋スティックで走る（AUTO 中は送らない）．"""
     _manual_app(app)
     a = app.auto
     a.state['path'] = path

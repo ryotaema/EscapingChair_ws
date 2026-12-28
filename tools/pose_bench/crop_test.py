@@ -1,14 +1,4 @@
-"""近距離で「腰から下だけ」写ったときに、腰と膝を検出できるかを測る。
-
-椅子の背もたれ（床から約 0.86 m）のカメラでは、座ろうとする人が 0.4〜0.5 m まで近づくと
-腰〜脛しか写らない（tools/camera_coverage.py）。それを COCO の人物を切り抜いて再現する。
-
-  切り抜き: 上端 = 腰より胴の長さ × top_margin だけ上、下端 = 膝から脛の半分下
-            横幅 = 高さ × 4/3（腰の中点を中心）→ 640x480 に拡大
-  対象    : 大きく写り、肩・腰・膝が正解にある人（num_keypoints >= 8）
-
-usage: COCO_DIR=~/datasets/coco python crop_test.py METHOD [METHOD ...] [--top-margin 0.2] [--n 600]
-"""
+"""近距離で「腰から下だけ」写ったときに，腰と膝を検出できるかを測る．"""
 import argparse
 import json
 import os
@@ -64,7 +54,7 @@ def make_crops(top_margin, n, seed=0):
 
 
 def evaluate(run, crops):
-    """腰・膝それぞれ: スコア > 0.3 かつ誤差 < 太もも長 × 0.25 なら正解。"""
+    """腰・膝それぞれ: スコア > 0.3 かつ誤差 < 太もも長 × 0.25 なら正解．"""
     hits = {"hip": [], "knee": []}
     errs = {"hip": [], "knee": []}
     found = 0

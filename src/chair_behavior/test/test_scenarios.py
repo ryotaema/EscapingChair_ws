@@ -1,4 +1,4 @@
-"""ChairBehavior のシナリオテスト。安全に関わるルールはここで固定する。"""
+"""ChairBehavior のシナリオテスト．"""
 import math
 
 import pytest
@@ -280,7 +280,7 @@ def test_no_double_eject_until_reload():
     h.command("manual")
     h.command("reload")
     assert not h.bh.ctx.ejected
-    h.run(1.0, "far")  # 人が離れてから AUTO に戻す（座る兆候のままなら WATCH からすぐ逃げる）
+    h.run(1.0, "far")  # 人が離れてから AUTO に戻す
     h.to_wary()
     assert h.run(1.0, "sit_sign") == "ESCAPE"
     assert h.act.ejects == 2
@@ -328,7 +328,7 @@ def test_no_return_while_person_vanished_near_the_chair():
     h.run(1.0, "sit_sign")
     h.run(1.5)
     assert h.bh.ctx.offset_m < -0.5
-    h.run(12.0, "none")  # 0.6 m で見えなくなった（OBSERVE・COOLDOWN を過ぎても）
+    h.run(12.0, "none")  # 0.6 m で見えなくなった
     assert "RETURN" not in h.states
     assert all(c == (0.0, 0.0) for c in h.cmds[-200:])
     h.run(2.0, "far")  # 離れたところで人が見えたら戻ってよい
@@ -407,7 +407,7 @@ def test_manual_eject_takes_one_of_two():
 
 
 def test_cushions_at_start_from_gui():
-    """GUI で 1 枚投げてから自動運転を起動したとき（残り 1 枚を引き継ぐ）．入れ直せば装填枚数に戻る"""
+    """GUI で 1 枚投げてから自動運転を起動したとき（残り 1 枚を引き継ぐ）．"""
     h = Harness(cushions_per_load=2, cushions_at_start=1)
     assert h.bh.ctx.cushions == 1
     h.command("reload")
@@ -415,7 +415,7 @@ def test_cushions_at_start_from_gui():
 
 
 def test_eject_refused_keeps_cushion_count():
-    """射出機構が前の手順の途中で断ったとき，残りの枚数を減らさない（12/11 の通しで 0 枚になり逃げなくなった）"""
+    """射出機構が前の手順の途中で断ったとき，残りの枚数を減らさない"""
     h = Harness(cushions_per_load=2)
     h.command("auto")
     h.run(1.0, "far")

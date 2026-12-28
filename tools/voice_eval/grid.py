@@ -1,7 +1,4 @@
-"""目で確かめる用：画像と，やり方ごとのセリフ（特徴）を並べた 1 枚を作る．
-
-  python3 tools/voice_eval/grid.py ~/datasets/voice_eval/set ~/datasets/voice_eval/out -v A C --start 0 -n 12 -o grid.jpg
-"""
+"""目で確かめる用：画像と，やり方ごとのセリフ（特徴）を並べた 1 枚を作る．"""
 import argparse
 import json
 import os

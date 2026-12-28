@@ -1,27 +1,11 @@
-"""射出（と装填に戻す）手順を，1 行 1 動作の文字列で書いて順に実行する．
-
-chair_gui.py（手で試す）と hw_bridge（ROS から射出する）で同じものを使う．ROS に依存しない．
-
-書き方（1 行に 1 つ）:
-  servo 1800            サーボに 1800 µs を送る
-  servo fire            名前で書くと，設定の servo_fire_us（servo hold は servo_hold_us）を使う
-  servo off             パルスを止める（力が抜ける）
-  cyl extend 600        電動シリンダを 600 ms 伸ばす（速さ 100%）
-  cyl extend 600 50     速さ 50% で 600 ms
-  cyl extend 1500       端まで伸ばす（全ストロークより長い時間を書く．端に着くとシリンダが自分で止まる）
-  cyl retract 0         縮める（0 = 次の指令まで．Pico からは止まったか分からないので wait_cyl は待ちきりになる）
-  cyl stop
-  wait 0.3              0.3 秒待つ
-  wait_cyl 2.0          シリンダが止まる（CYL_MOVING が消える）まで待つ．2.0 秒たっても動いていたら手順を失敗で止める
-                        （押し上げきっていないのに投げない）．時間を決めた cyl のあとに使う
-"""
+"""射出（と装填に戻す）手順を，1 行 1 動作の文字列で書いて順に実行する．"""
 import time
 
 CYL_ACTIONS = ('extend', 'retract', 'stop')
 
 
 def parse(lines, names=None):
-    """文字列のリスト → 動作のリスト．間違いは ValueError（何行目かを入れる）"""
+    """文字列のリスト → 動作のリスト．"""
     names = names or {}
     steps = []
     for i, raw in enumerate(lines, 1):
@@ -67,8 +51,7 @@ def _parse_one(w, names):
 
 
 class Sequence:
-    """update() を周期的に呼ぶと順に進む．act は servo(us) と cyl(action, ms, duty) を持つもの．
-    終わるか失敗すると update() が True を返す．失敗したかは failed（理由の文字列）で見る．"""
+    """update() を周期的に呼ぶと順に進む．"""
 
     def __init__(self, steps, act, clock=time.monotonic):
         self.steps = list(steps)
@@ -85,7 +68,7 @@ class Sequence:
         return self.i >= len(self.steps) or bool(self.failed)
 
     def update(self, status):
-        """status: STATUS の dict（無ければ None）．終わったら True"""
+        """status: STATUS の dict（無ければ None）．"""
         now = self.clock()
         while not self.done:
             s = self.steps[self.i]

@@ -1,25 +1,4 @@
-"""ROS と Pico（chair_fw）をつなぐノード．mock_hardware と同じ名前のトピック・サービスを持つので，launch で差し替えるだけで実機になる．
-
-  cmd_vel（Twist）        → 左右の速度指令 [mV] にして CMD_DRIVE（50 Hz）．cmd_timeout_s 来なければ 0
-  safety/status           ← STATUS の ESTOP・DRIVE_POWER．STATUS が来ていないときは配信しない（behavior が EMERGENCY に入る）
-  ejector/eject（Trigger） 射出を始める．始められたら，終わるのを待たずに成功を返す．
-                          押し上げ済みなら eject_steps だけ（すぐ投げる），そうでなければ押し上げてから投げる．
-                          arm_after_eject なら，投げてリンクを戻したあと，座布団が残っていれば次の 1 枚を押し上げる
-  ejector/fire（Trigger）  今の高さのまま投げる（コントローラの B．十字キーで手で高さを合わせたとき用）．
-                          arm_after_eject なら，続けて次の 1 枚分だけ押し上げる
-                          lower_when_empty なら，最後の 1 枚を投げたあと（eject・fire とも）押し上げずに reload_steps で 0 点まで下げる
-                          （戻ってきたらすぐ座布団を入れられるように．入れたら「座布団を入れた」→ 押し上げ）
-  ejector/arm（Trigger）   残りの枚数に合わせて，一番上の座布団を投げる高さまで押し上げる（cushion.py）．
-                          位置が分からないときは先に 0 点まで縮める．座布団を入れたあとに呼べば，次の射出がすぐ投げるだけになる
-  ejector/reload（Trigger）座布団を入れられるようにする手順（reload_steps）．リンクを戻してシリンダを 0 点まで縮める．
-                          終わったら，残りの枚数を cushions_per_load にする（その枚数を入れる前提）
-  manual/cyl（Int8）        手でシリンダを動かす（+1 伸ばす，-1 縮める，0 止める）．来ている間だけ動く（0.3 秒で止める）．
-                          射出などの手順の実行中は効かない．動かしたらシリンダの位置は分からなくなる（次の押し上げは 0 点から）
-  hw/alarm_reset（Trigger）ドライバのアラーム解除（止まっているときだけ Pico が受け付ける）
-  hw/status（String）      STATUS などを JSON で 5 Hz（ログ・表示用）
-
-USB が抜けたら 1 秒ごとにつなぎ直す．値（車輪径・符号・サーボの位置・手順）は chair_bringup/config/hardware.yaml．
-"""
+"""ROS と Pico（chair_fw）をつなぐノード．"""
 from collections import deque
 import json
 from pathlib import Path
@@ -58,7 +37,7 @@ class HwBridge(Node):
         self.arm_after_eject = d('arm_after_eject', True).value
         self.home_on_start = d('home_on_start', False).value
         self.lower_when_empty = d('lower_when_empty', True).value
-        # GUI で押し上げてから自動運転を起動したときの状態（robot.launch.py の cushion_state）．-1 = 分からない
+        # GUI で押し上げてから自動運転を起動したときの状態．
         self.start_cushions = d('start_cushions', -1).value
         self.start_cyl_pos_ms = d('start_cyl_pos_ms', -1).value
         self.start_armed = d('start_armed', False).value
@@ -66,7 +45,7 @@ class HwBridge(Node):
         self.names = names
         lines = {k: list(d(f'{k}_steps', v).value) for k, v in (('eject', DEFAULT_EJECT), ('reload', DEFAULT_RELOAD))}
         self.steps = {k: self._parse(f'{k}_steps', v, names) for k, v in lines.items()}  # 読めるか確かめる
-        d('arm_steps', ['']).value  # GUI 用（hw_bridge は使わない．押し上げは cushion.py が組み立てる）
+        d('arm_steps', ['']).value  # GUI 用
         self.stack = CushionStack(per_load=d('cushions_per_load', 2).value,
                                   heights_ms=list(d('cushion_heights_ms', DEFAULT_HEIGHTS_MS).value),
                                   home_lines=lines['reload'], eject_lines=lines['eject'])
@@ -103,7 +82,7 @@ class HwBridge(Node):
         self.create_service(Trigger, 'ejector/arm', lambda q, r: self._start_seq(('arm',), r))
         self.create_service(Trigger, 'ejector/reload', lambda q, r: self._start_seq(('reload',), r))
         self.create_service(Trigger, 'hw/alarm_reset', self._on_alarm_reset)
-        # 安全信号の送信周期をシステム時刻の補正から切り離す。
+        # 安全信号の送信周期をシステム時刻の補正から切り離す．
         self._control_clock = Clock(clock_type=ClockType.STEADY_TIME)
         self.create_timer(1.0 / self.rate_hz, self._tick, clock=self._control_clock)
         self.create_timer(0.2, self._publish_status)
@@ -211,7 +190,7 @@ class HwBridge(Node):
         self.get_logger().info(f'[{self.seq_name}] {" / ".join(lines) or "（することなし）"}')
 
     def _end(self, failed=''):
-        """手順が終わった・止めたとき．うまく終わったときだけシリンダの位置が分かる"""
+        """手順が終わった・止めたとき．"""
         if self.seq is None:
             return
         if failed:
@@ -292,7 +271,7 @@ class HwBridge(Node):
             self.get_logger().info(f"state={','.join(s['state']) or '-'} alarm={','.join(s['alarm']) or '-'}")
 
     def _jog_cyl(self, now):
-        """manual/cyl が来ている間，250 ms ずつの指令を 0.1 秒ごとに出し直す（来なくなれば Pico の側でも止まる）"""
+        """manual/cyl が来ている間，250 ms ずつの指令を 0.1 秒ごとに出し直す"""
         d, t = self.jog
         d = max(-1, min(1, d)) if now - t <= 0.3 and self.seq is None else 0
         if d:

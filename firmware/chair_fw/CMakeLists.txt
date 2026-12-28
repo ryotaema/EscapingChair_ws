@@ -1,5 +1,4 @@
-# EscapingChair 下位マイコン（Raspberry Pi Pico，RP2040）
-# ビルド: README.md を参照
+# EscapingChair 下位マイコン ビルド: README.md を参照
 cmake_minimum_required(VERSION 3.13)
 
 set(PICO_BOARD pico)

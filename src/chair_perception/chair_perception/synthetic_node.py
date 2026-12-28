@@ -1,19 +1,4 @@
-"""sim の真値（椅子と人の位置・腰の高さ）から疑似関節を作り、認識ノードと同じ判定にかけて PersonState を出す。
-
-Gazebo の四角い人モデルは姿勢推定にかからないので、姿勢推定の部分だけを「真値の 3D 関節をカメラに投影し、
-誤差を足したもの」で置き換える。距離・腰の高さ・追跡・姿勢と意図の判定（core/）は実機と同じコードを通る。
-
-入力  ground_truth/odom（椅子）, person/odom（人）, person/hip（sim_person が指令する腰の上下 [m]、立った状態が 0）
-出力  perception/person_state, perception/detections（perception_node と同じ）
-      perception/debug_image（publish_debug_image が true のとき。黒地に骨格を描く）
-
-5 秒ごとに、真値と比べた距離・腰の高さの誤差をログに出す。
-
-detector_profile で姿勢推定の誤差のまね方を選ぶ。
-  ideal              : 一様な誤差（pixel_noise_px・keypoint_dropout）。判定ロジックの確認用
-  rtmo_s / rtmo_m / rtmo_l / topdown_m : 近距離で胴が写らないほど関節を取りこぼす（crop_test の結果）。
-                       カメラ位置の比較用（core/synthetic.py の DetectorModel）
-"""
+"""sim の真値（椅子と人の位置・腰の高さ）から疑似関節を作り，認識ノードと同じ判定にかけて PersonState を出す．"""
 from __future__ import annotations
 
 import math

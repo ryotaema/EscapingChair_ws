@@ -1,27 +1,5 @@
 #!/usr/bin/env python3
-"""前カメラ（Innomaker U20CAM-1080p-S1，32x32 mm の基板）のケースと三脚の台座の STL を作る．
-
-  python3 mechanical/camera_mount/gen_camera_mount.py            # stl/ に全部書く
-  python3 mechanical/camera_mount/gen_camera_mount.py --res 0.1  # 細かく（遅い）
-  python3 mechanical/camera_mount/gen_camera_mount.py --check    # 断面図だけ（preview/）
-
-部品（すべて PLA，サポートなし）
-  front_shell : 表（レンズ側）．基板の前を覆う．レンズの台の胴が通る穴，下の面にケーブルの出口．角の M3 ねじの頭が沈む
-  back_shell  : 裏．基板をはめるくぼみと，裏の部品の空間．上の面に裏のコネクタとケーブルの切り欠き．角の M3 ナット，台座の M3 ナット（裏の面から差す．下の面と左右の面にあり，
-                縦長に使うときはケースごと 90° 回して横の面に台座を付ける）
-  base        : 台座．1/4-20 のねじ込みインサート（PATIKIL，外径 10.5，頭 11.5，長さ 20）を下から入れる
-                → 三脚にのせる．ケースとは M3 2 本で留めるので外せる．上の面にケーブルを後ろへ逃がす溝
-  insert_test : インサートの下穴の試し（8.8 / 9.2 / 9.6 / 10.0 mm）．台座の前に刷って，硬さを決める
-
-寸法は mm．座標は組んだ状態で X 右，Y 奥（レンズは -Y を向く），Z 上．基板の表の面が Y=0．
-形は符号付き距離（内側が負）で表し，VTK の flying edges で面にする（ブール演算のライブラリが要らない）．
-
-カメラの寸法の出どころ: 公式の取扱説明書（github.com/INNO-MAKER/U20CAM-1080P-S1，v1.1）に
-「基板 32x32 mm，取り付け穴 4 つ・径 2.2 mm，レンズの台のねじの間隔 18 mm」．同じ説明書の写真で，
-ケーブルのコネクタは基板の表（レンズ側）の下の端にある，と読んだが，実物では裏にあった（写真で確かめた）．
-裏のコネクタの寸法は測った値．ほかは仮の値（★）．
-印刷の前に実物を測って，下の Cam の値を直す（README.md の「測るところ」）．
-"""
+"""前カメラのケースと三脚の台座の STL を作る．"""
 from __future__ import annotations
 
 import argparse
@@ -43,7 +21,7 @@ class Cam:
     pcb: float = 32.0              # 基板の一辺（販売ページ）
     pcb_t: float = 1.6             # ★ 基板の厚さ
     corner_free: float = 3.0       # ★ 基板の四隅で，表裏とも部品がない正方形の一辺（取り付け穴のまわり）
-    front_parts: float = 3.5       # ★ 表の部品（レンズの台を除く）のいちばん高いもの．ふつうはコネクタ＋差したプラグ
+    front_parts: float = 3.5       # ★ 表の部品（レンズの台を除く）のいちばん高いもの．
     holder_body: float = 14.5      # ★ レンズの台の四角い胴の一辺（表のこの穴を胴がふさぐ）
     holder_w: float = 23.0         # ★ レンズの台の耳の端から端（ねじの間隔 18 は説明書）
     holder_ear_h: float = 6.0      # ★ 耳の縦の幅
@@ -52,10 +30,10 @@ class Cam:
     lens_x: float = 0.0            # ★ レンズの中心の，基板の中心からのずれ（右が +）
     lens_z: float = 0.0            # ★ 同じく（上が +）
     back_parts: float = 3.0        # ★ 裏の部品のいちばん高いもの
-    conn_x: float = 0.0            # 表の下の面の出口の位置（コネクタが裏にあったので今は使わない．開いていても困らない）
+    conn_x: float = 0.0            # 表の下の面の出口の位置
     conn_w: float = 8.0            # 同じく幅
     # 裏のコネクタ（4 ピン，横から差す．ノギスで測った値．基板をレンズの台の耳が横になる向きにして，コネクタを上の辺に置く）
-    bconn_x: float = 6.8           # コネクタの中心の，基板の中心からのずれ（表から見て右が +．16 − 角から 5.2 − 長さ / 2）
+    bconn_x: float = 6.8           # コネクタの中心の，基板の中心からのずれ
     bconn_len: float = 8.0         # コネクタの白い部分の，辺に沿った長さ
     bconn_in: float = 5.0          # 基板の上の端から，コネクタの内側の端まで
     cable_w: float = 4.5           # ★ ケーブルの太さ＋すき間（台座の溝の幅と深さ）
@@ -68,18 +46,18 @@ class Fit:
     squeeze: float = 0.1           # 基板を表裏で挟むつぶし代
     wall: float = 2.0              # 表・裏の板の厚さ
     corner_r: float = 3.0          # 外の角の丸み（正面から見た四隅）
-    front_round: float = 1.5       # 表の面のまわりの縁の丸み（刷るとき下になるので，床の近くは 45° の面取りにする）
+    front_round: float = 1.5       # 表の面のまわりの縁の丸み
     notch_round: float = 1.0       # 裏のケーブルの切り欠きの縁の丸み
     m3_hole: float = 3.4           # M3 の通し穴
     m3_head_d: float = 6.4         # M3 の頭の沈め穴（なべ・キャップどちらも入る）
-    m3_head_t: float = 3.0         # キャップボルトの頭（3.0）が面一．なべ（2.4 前後）は少し沈む
+    m3_head_t: float = 3.0         # キャップボルトの頭（3.0）が面一．
     nut_af: float = 5.7            # M3 ナットの二面幅 5.5 ＋すき間
     nut_t: float = 2.4             # ナットの厚さ
-    corner_screw: float = 10.0     # 角のねじの長さ（ケースの厚さ − 頭の沈め 以下．短いほどナットの穴が深くなる）
+    corner_screw: float = 10.0     # 角のねじの長さ
     base_screw: float = 10.0       # 台座のねじの長さ（8〜12）
     base_plate: float = 4.0        # 台座の上の板の厚さ（台座のねじが通る）
     base_screw_x: float = 12.0     # 台座のねじの位置（左右）
-    insert_pilot: float = 9.2      # インサートの下穴（insert_test で決める）
+    insert_pilot: float = 9.2      # インサートの下穴
     insert_head_d: float = 12.0    # インサートの頭（11.5）の沈め穴
     insert_head_t: float = 1.6     # ★ インサートの頭の厚さ
     insert_len: float = 20.0       # インサートの長さ（頭を含む）
@@ -145,7 +123,7 @@ def derive(cam: Cam, fit: Fit) -> Derived:
 
 # ---------------------------------------------------------------- 符号付き距離（内側が負）
 class G:
-    """標本点の格子．x, y, z は (n,1,1) などの形で，計算するとふくらむ"""
+    """標本点の格子．"""
 
     def __init__(self, lo, hi, res):
         self.lo = np.array(lo, float) - 1.0
@@ -198,7 +176,7 @@ def cone(g, axis, center2, r0, t0, r1, t1):
 
 
 def hexp(g, axis, center2, af, t0, t1, rot_deg=0.0):
-    """二面幅 af の六角柱．rot_deg=0 で，平らな面が断面の 1 つ目の座標の向きを向く"""
+    """二面幅 af の六角柱．"""
     t, u, v = _axes(g, axis)
     u, v = u - center2[0], v - center2[1]
     d2 = None
@@ -227,9 +205,7 @@ def rrect2d(g, axis, half_u, half_v, r, center2=(0.0, 0.0)):
 
 
 def round_profile(s, w, r, printable=False):
-    """2 つの面（外向きの距離 s と w，どちらも 0 が面）が交わる縁を半径 r で丸めた形．
-    printable: w の面を下にして刷るとき，床の近くの丸み（ほぼ水平に張り出す）を 45° の面取りにする．
-    丸みの 45° の点で接するので，段はできない"""
+    """2 つの面が交わる縁を半径 r で丸めた形．"""
     rounded = np.sqrt(np.maximum(s + r, 0) ** 2 + np.maximum(w + r, 0) ** 2) + np.minimum(np.maximum(s + r, w + r), 0) - r
     if not printable:
         return rounded
@@ -239,8 +215,7 @@ def round_profile(s, w, r, printable=False):
 
 
 def edge_cutter(s, w, along, r, printable=False):
-    """縁を丸めるために削る部分（縁の内側の r 角の範囲で，丸めた形の外）．s, w は残る側の 2 つの面から外へ向かう距離．
-    along は縁に沿った範囲（_slab）"""
+    """縁を丸めるために削る部分．"""
     return np.maximum(np.maximum(np.maximum(s, w), -round_profile(s, w, r, printable)), along)
 
 
@@ -329,7 +304,7 @@ def back_shell(cam: Cam, fit: Fit, d: Derived, res: float):
         bs.append(cyl(g, "z", (x, d.base_screw_y), fit.m3_hole / 2, -d.H - 1, -d.a - 0.5))
         bs.append(hexp(g, "z", (x, d.base_screw_y), fit.nut_af, n0, n1, rot_deg=0.0))
         bs.append(box(g, (x - fit.nut_af / 2, d.base_screw_y, n0), (x + fit.nut_af / 2, d.y_back + 1, n1)))
-        for side in (-1, 1):  # 左右の面．ねじは横から入る
+        for side in (-1, 1):  # 左右の面．
             z = sx * fit.base_screw_x
             x0, x1 = sorted([side * -n1, side * -n0])
             bs.append(cyl(g, "x", (d.base_screw_y, z), fit.m3_hole / 2,
@@ -399,7 +374,7 @@ def to_polydata(g: G, sdf: np.ndarray, decimate: float):
     fe.Update()
     pd = fe.GetOutput()
     if decimate > 0:
-        dec = vtk.vtkDecimatePro()   # 平らな面の三角形を減らす．穴があいたり形が変わったりしない設定
+        dec = vtk.vtkDecimatePro()   # 平らな面の三角形を減らす．
         dec.SetInputData(pd)
         dec.SetTargetReduction(decimate)
         dec.PreserveTopologyOn()

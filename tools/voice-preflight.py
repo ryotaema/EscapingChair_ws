@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-"""しゃべる（voice:=true）で起動する前の確認．start-chair.sh の preflight から呼ぶ．
-
-voice.yaml（ビルドした install にあるもの）のつなぎ先で，Ollama・モデル・VOICEVOX に届くかと，音を鳴らすコマンドがあるかを見る．
-WSL では，Windows 側の Ollama と VOICEVOX に localhost で届くには，ミラーモード（docs/wsl_setup.md の 2）が要る．
-1 つでもだめなら 0 以外で終わる．
-"""
+"""しゃべる（voice:=true）で起動する前の確認．"""
 import json
 import os
 import shutil

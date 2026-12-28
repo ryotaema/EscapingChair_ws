@@ -12,10 +12,10 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='ryota',
-    maintainer_email='ryota.ema9646@gmail.com',
+    maintainer='ryotaema',
+    maintainer_email='147678932+ryotaema@users.noreply.github.com',
     description='上位FSM＋BTによる逃げる椅子の振る舞い制御',
-    license='TBD',
+    license='MIT',
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [

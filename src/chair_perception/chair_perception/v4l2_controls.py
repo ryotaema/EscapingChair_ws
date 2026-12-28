@@ -1,12 +1,4 @@
-"""Webカメラ（V4L2）の設定項目（露光・ゲインなど）を名前で読み書きする．v4l2-ctl が無い PC でも使える．
-
-  ros2 run chair_perception v4l2_controls /dev/video0                       # 一覧と今の値
-  ros2 run chair_perception v4l2_controls /dev/video0 auto_exposure=1 exposure_time_absolute=100 gain=30
-
-名前は v4l2-ctl と同じ（小文字，空白は _）．camera_node のパラメータ camera_controls にも同じ書き方で渡せる
-（"auto_exposure=1,exposure_time_absolute=100"）．値はカメラを抜き差しすると元に戻る．
-詳しくは docs/dds_image_transport.md の「カメラの設定」．
-"""
+"""Webカメラ（V4L2）の設定項目（露光・ゲインなど）を名前で読み書きする．"""
 from __future__ import annotations
 
 import fcntl
@@ -25,7 +17,7 @@ _TYPES = {1: "int", 2: "bool", 3: "menu", 4: "button", 9: "intmenu"}
 
 
 def device_path(source: str) -> str | None:
-    """camera_node の source（"0" や "/dev/video0"）→ デバイスのパス．Webカメラでなければ None"""
+    """camera_node の source→ デバイスのパス．"""
     if source.isdigit():
         return f"/dev/video{source}"
     if source.startswith(("/dev/video", "/dev/v4l/")):
@@ -80,8 +72,7 @@ def parse(spec: str) -> list[tuple[str, int]]:
 
 
 def apply(device: str, spec: str | list[tuple[str, int]]) -> list[str]:
-    """設定を順に書き，結果を文字列で返す．知らない名前や書けない値は "失敗" として返す（例外にしない）．
-    露光の時間は auto_exposure を手動（1）にしてから書く必要があるので，指定の順に書く．"""
+    """設定を順に書き，結果を文字列で返す．"""
     pairs = parse(spec) if isinstance(spec, str) else spec
     if not pairs:
         return []

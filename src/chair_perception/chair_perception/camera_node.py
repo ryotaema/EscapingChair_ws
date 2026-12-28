@@ -1,21 +1,4 @@
-"""Webカメラ・動画ファイル・画像フォルダを sim のカメラと同じトピックで送る。
-
-  source: front            → 前カメラ（Innomaker U20CAM）を名前で探す．番号が変わっても，内蔵カメラと間違えない
-          0 / /dev/video0  → Webカメラ
-          xxx.mp4          → 動画ファイル（元の fps で再生、loop で繰り返し）
-          フォルダ          → 中の画像を名前順に fps で送る
-出力  front_camera/image_raw (bgr8), front_camera/camera_info
-      front_camera/image_raw/compressed (JPEG。記録用。publish_compressed が true のとき)
-CameraInfo の内部パラメータは calibration_file（tools/calibrate_camera.py か ROS の camera_calibration が出す
-YAML）から読む．なければ camera_hfov_deg（と fx）から作り，歪みなしとする．
-キャリブレーションと違う解像度で使うときは fx などを拡大縮小する（歪み係数はそのまま使える）．
-rotate:   画像を時計回りに回す角度（0 / 90 / 180 / 270．-90 は 270）．カメラを 90° 回して縦長に付けるとき用．
-          CameraInfo（大きさ・内部パラメータ・歪み係数）も回した画像に合わせるので，キャリブレーションは回す前の
-          画像でとったものをそのまま使う．向きは，回したあとの画像で人の頭が上に来るほうを選ぶ．
-          width / height / camera_hfov_deg は回す前（カメラが出す画像）の値．
-camera_controls: Webカメラの露光などを開いた直後に書く（"auto_exposure=1,exposure_time_absolute=100,gain=30"）．
-          名前と範囲は `ros2 run chair_perception v4l2_controls /dev/video0` で見られる．空なら何も変えない．
-"""
+"""Webカメラ・動画ファイル・画像フォルダを sim のカメラと同じトピックで送る．"""
 from __future__ import annotations
 
 import array
@@ -39,7 +22,7 @@ from .ros_convert import bgr_to_image
 
 FRONT_CAMERA_GLOB = "/dev/v4l/by-id/*Innomaker-U20CAM*-video-index0"
 IMAGE_EXT = (".jpg", ".jpeg", ".png", ".bmp")
-REOPEN_S = 1.0  # カメラが読めなくなってからこれだけたったら開き直す（USB が抜けて挿し直されたとき）．開き直しの間隔も同じ
+REOPEN_S = 1.0  # カメラが読めなくなってからこれだけたったら開き直す．
 
 
 class CameraNode(Node):
@@ -60,7 +43,7 @@ class CameraNode(Node):
         self.controls = str(p("camera_controls", "").value)
         self.calib = load_calibration(p("calibration_file", "").value)
         if self.calib:
-            self.get_logger().info(f"キャリブレーション {self.calib['path']}（{self.calib['size'][0]}x{self.calib['size'][1]}、"
+            self.get_logger().info(f"キャリブレーション {self.calib['path']}（{self.calib['size'][0]}x{self.calib['size'][1]}，"
                                    f"{self.calib['model']} {np.round(self.calib['d'], 4).tolist()}）")
 
         self.files: list[str] = []
@@ -83,7 +66,7 @@ class CameraNode(Node):
             self.live = True
             if not self._open_device():
                 raise RuntimeError(f"開けない: {self.source}")
-        # 画像は大きく、best effort だと DDS の断片化で大半が落ちるので reliable（最新 2 枚だけ保持）
+        # 画像は大きく，best effort だと DDS の断片化で大半が落ちるので reliable（最新 2 枚だけ保持）
         image_qos = QoSProfile(depth=2, reliability=ReliabilityPolicy.RELIABLE)
         self.image_pub = self.create_publisher(Image, "front_camera/image_raw", image_qos)
         self.info_pub = self.create_publisher(CameraInfo, "front_camera/camera_info", qos_profile_sensor_data)
@@ -94,7 +77,7 @@ class CameraNode(Node):
                                + (f"，画像を時計回りに {self.rotate}° 回して送る" if self.rotate else ""))
 
     def _open_device(self) -> bool:
-        """本物のカメラを開いて設定する．開けなければ False"""
+        """本物のカメラを開いて設定する．"""
         dev = int(self.source) if self.source.isdigit() else self.source
         cap = cv2.VideoCapture(dev, cv2.CAP_V4L2)
         if not cap.isOpened():
@@ -111,7 +94,7 @@ class CameraNode(Node):
         return True
 
     def _read_live(self) -> np.ndarray | None:
-        """本物のカメラから 1 枚．読めない状態が REOPEN_S 続いたら閉じて，REOPEN_S ごとに開き直す"""
+        """本物のカメラから 1 枚．"""
         now = time.monotonic()
         if self.cap is None:
             if now - self._last_try >= REOPEN_S:
@@ -134,7 +117,7 @@ class CameraNode(Node):
         return None
 
     def _apply_controls(self, controls: str) -> None:
-        """露光などを書く（docs/dds_image_transport.md の「カメラの設定」）．失敗してもカメラは止めない"""
+        """露光などを書く．"""
         dev = v4l2_controls.device_path(self.source)
         if not controls or dev is None:
             return
@@ -177,7 +160,7 @@ class CameraNode(Node):
                 self.jpeg_pub.publish(CompressedImage(header=header, format="jpeg", data=array.array("B", buf.tobytes())))
 
     def _info(self, header, w: int, h: int) -> CameraInfo:
-        """w, h は回す前の画像の大きさ．回す前の内部パラメータを作ってから，rotate に合わせて回す"""
+        """w, h は回す前の画像の大きさ．"""
         if self.calib:
             self._check_calib_size(w, h)
             sx, sy = w / self.calib["size"][0], h / self.calib["size"][1]
@@ -199,7 +182,7 @@ class CameraNode(Node):
 
 
     def _check_calib_size(self, w: int, h: int) -> None:
-        """キャリブレーションと縦横比が違えば一度だけ警告する（4:3 でとった値を 16:9 に使うなど．拡大縮小では合わない）"""
+        """キャリブレーションと縦横比が違えば一度だけ警告する"""
         if self._checked_size == (w, h):
             return
         self._checked_size = (w, h)
@@ -211,7 +194,7 @@ class CameraNode(Node):
 
 
 def resolve_source(source: str) -> str:
-    """"front" → 前カメラのデバイス．見つからなければ RuntimeError（別のカメラで代用しない）"""
+    """"front" → 前カメラのデバイス．"""
     if source != "front":
         return source
     found = sorted(glob.glob(FRONT_CAMERA_GLOB))

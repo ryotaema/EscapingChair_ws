@@ -1,12 +1,4 @@
-"""姿勢と意図の判定（ルールベース）。値は PersonState の定数と同じ。
-
-  姿勢: 腰の高さ ÷ 立ったときの腰の高さ で分ける（体格の差を吸収するため）
-  意図: SIT_SIGN = 近くで、腰が速く下がっていて、立ったときより下がっている
-                   または（sit_sign_on_back のとき）近くで、正面を向いて見えたあと後ろを向いた
-  向き: 左右の肩の並びと、顔が見えるか（facing）
-        APPROACH = 速く近づいている
-フレームをまたいだ確定（N 回連続）は behavior 側のデバウンスで行う。
-"""
+"""姿勢と意図の判定（ルールベース）．"""
 from __future__ import annotations
 
 import math
@@ -32,16 +24,14 @@ class Judgement:
 
 
 def facing(kpts, scores, p: PerceptionParams) -> int:
-    """カメラに対する向き。正面を向いた人は本人の左肩が画面の右に映り（左肩の x ＞ 右肩の x）、後ろを向くと逆になる。
-    肩が見えなければ腰で見る。facing_use_face なら、後ろ向きには顔（鼻・目）が見えないことも求める
-    （正面には求めない。近いときや真上に近い画角では、正面を向いていても顔が画面から外れる）"""
+    """カメラに対する向き．"""
     thr = p.keypoint_score_thr
     vis = [i for i in range(17) if scores[i] >= thr and math.isfinite(kpts[i][0])]
     if len(vis) < 2:
         return FACING_UNKNOWN
     xs = [kpts[i][0] for i in vis]
     width = max(max(xs) - min(xs), 1.0)
-    for left, right in ((5, 6), (11, 12)):  # 肩、だめなら腰
+    for left, right in ((5, 6), (11, 12)):  # 肩，だめなら腰
         if scores[left] >= thr and scores[right] >= thr:
             r = (kpts[left][0] - kpts[right][0]) / width
             break

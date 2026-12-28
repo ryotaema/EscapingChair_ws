@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""sim を条件ごと・seed ごとに何回も回して，椅子の振る舞いと認識を比べる（カメラ位置・姿勢推定モデルの比較など）．
-
-  python3 tools/sim_eval.py                          # 既定の条件（カメラ位置 2 案 × モデル）を seed 8 個ずつ
-  python3 tools/sim_eval.py --seeds 4 --duration 300 --parallel 6
-  python3 tools/sim_eval.py --config "now:camera_z=0.86,camera_pitch=20,camera_hfov=90,detector=rtmo_s" \\
-                            --config "tall:camera_z=1.1,camera_pitch=30,camera_hfov=103,detector=rtmo_s"
-  python3 tools/sim_eval.py --report-only --out sim_eval_out   # 結果の集計だけやり直す
-
-- 認識は疑似関節（perception:=synthetic）．detector で姿勢推定モデルの弱点のまね方を選ぶ（core/synthetic.py）．
-- Gazebo はカメラの描画を切って，実時間より速く回す（--rtf）．並列に回すときは ROS_DOMAIN_ID と
-  IGN_PARTITION を分ける．
-- 各回の結果は OUT/<条件>_s<seed>.json，集計は OUT/summary.md．
-先に colcon build して install/setup.bash を読み込んでおくこと．
-"""
+"""sim を条件ごと・seed ごとに何回も回して，椅子の振る舞いと認識を比べる．"""
 from __future__ import annotations
 
 import argparse
@@ -29,10 +16,10 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 
 DEFAULT_CONFIGS = {
-    # 仮置き（URDF）：背もたれの上，0.86 m，20° 下向き．水平 68° は前カメラを 640x480 で使うときの値
+    # 仮置き（URDF）：背もたれの上，0.86 m，20° 下向き．
     "now_rtmo_s": "camera_z=0.86,camera_pitch=20,camera_hfov=68,detector=rtmo_s",
     "now_topdown_m": "camera_z=0.86,camera_pitch=20,camera_hfov=68,detector=topdown_m",
-    # 案：1.1 m，30° 下向き（camera_coverage.py で座る途中の肩・腰・膝が 0.4〜0.8 m で写る）
+    # 案：1.1 m，30° 下向き
     "tall_rtmo_s": "camera_z=1.1,camera_pitch=30,camera_hfov=68,detector=rtmo_s",
     "tall_topdown_m": "camera_z=1.1,camera_pitch=30,camera_hfov=68,detector=topdown_m",
     # 参考：以前の仮の画角（水平 90°）．画角が狭くなった影響を見る
@@ -70,7 +57,7 @@ def run_one(slot: int, name: str, args: dict, seed: int, a, world: str) -> str:
            f"eval_label:={name}"] + [f"{k}:={v}" for k, v in args.items()]
     log = open(os.path.join(a.out, "logs", f"{name}_s{seed}.log"), "w")
     t0 = time.monotonic()
-    # launch が終わっても Gazebo（ign gazebo）が残ることがあるので、プロセスグループごと止める
+    # launch が終わっても Gazebo（ign gazebo）が残ることがあるので，プロセスグループごと止める
     proc = subprocess.Popen(cmd, env=env, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
     timed_out = False
     try:

@@ -1,10 +1,4 @@
-"""しゃべるところだけを試す（ロボットなし．WSL でも動く）．Ollama と VOICEVOX を先に起動しておく．
-
-  ros2 launch chair_bringup voice.launch.py                  # voice_node と Webカメラ（camera_node）
-  ros2 launch chair_bringup voice.launch.py camera:=false    # 画像はほかから（実機の front_camera など）
-合図は手で出す（kind: 4 逃げ切った，2 尻もち，3 座られた，1 フェイント，0 時々）．
-  ros2 topic pub --once /voice/taunt chair_interfaces/msg/TauntEvent "{kind: 4}"
-"""
+"""しゃべるところだけを試す（ロボットなし．WSL でも動く）．"""
 import os
 
 from ament_index_python.packages import get_package_share_directory

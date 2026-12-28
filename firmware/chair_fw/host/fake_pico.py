@@ -1,13 +1,5 @@
 #!/usr/bin/env python3
-"""偽の Pico（PC 上で動く）．実機なしで chair_gui.py や wiring_check.py の操作を試すためのもの．
-
-疑似端末（pty）を作り，protocol.md のとおりに STATUS を 50 Hz で返す．中身はおおまかな真似で，
-通信断（200 ms）・0 待ち・方向切り替え・非常停止・アラーム・電動シリンダの時間を再現する．
-モーターは「回転数 = 指令 [mV] × 0.8」に 0.5 秒の遅れで近づくとする（実物の値ではない）．
-
-  python3 host/fake_pico.py            # 表示されたポートを chair_gui.py の「ポート」に入れる
-  e + Enter: 非常停止の押す / 戻す，l / r + Enter: 走行 L / R のアラームの入 / 切，q + Enter: 終わる
-"""
+"""偽の Pico（PC 上で動く）．"""
 import os
 import pty
 import select

@@ -4,8 +4,8 @@
   <name>chair_description</name>
   <version>0.0.0</version>
   <description>逃げる椅子の URDF（簡易モデル）</description>
-  <maintainer email="ryota.ema9646@gmail.com">ryota</maintainer>
-  <license>TBD</license>
+  <maintainer email="147678932+ryotaema@users.noreply.github.com">ryotaema</maintainer>
+  <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <exec_depend>xacro</exec_depend>

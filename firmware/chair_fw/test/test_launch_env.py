@@ -1,4 +1,4 @@
-"""GUI から ROS を起動するときの音声設定と ONNX Runtime の探索順を確認する。"""
+"""GUI から ROS を起動するときの音声設定と ONNX Runtime の探索順を確認する．"""
 import os
 from pathlib import Path
 import runpy

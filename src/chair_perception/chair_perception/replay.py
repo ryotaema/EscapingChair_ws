@@ -1,13 +1,4 @@
-"""記録した perception/detections を、パラメータを変えて判定し直す（姿勢推定はやり直さない）。
-
-  ros2 run chair_perception perception_replay BAG [--params perception.yaml] [--out DIR]
-
-出力
-  DIR/<bag名>.csv : フレームごとの対象の距離・腰の高さ・速度・姿勢・意図（記録時と再処理後）
-  DIR/<bag名>.png : 時系列のグラフ（matplotlib があれば）
-  標準出力        : SIT_SIGN の最長連続フレーム数など（behavior の sit_sign_on_frames と比べる）
---params は perception ノードの YAML（ros__parameters）。省略時は既定値。
-"""
+"""記録した perception/detections を，パラメータを変えて判定し直す（姿勢推定はやり直さない）．"""
 from __future__ import annotations
 
 import argparse
@@ -128,7 +119,7 @@ def main():
           f"  遅れ 中央値 {np.median(lat):.0f} ms, p95 {np.percentile(lat, 95):.0f} ms")
     for key in ("rec_intent", "intent"):
         flags = [r[key] == "SIT_SIGN" for r in rows]
-        print(f"  {'記録時' if key.startswith('rec') else '再処理'}: SIT_SIGN {sum(flags)} フレーム、"
+        print(f"  {'記録時' if key.startswith('rec') else '再処理'}: SIT_SIGN {sum(flags)} フレーム，"
               f"最長連続 {longest_run(flags)} フレーム")
     print(f"CSV: {csv_path}")
     _plot(rows, os.path.join(a.out, name + ".png"))

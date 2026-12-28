@@ -1,10 +1,4 @@
-"""STEP アセンブリの部品ごとのバウンディングボックスを一覧表示する（URDF の寸法拾い用）。
-
-  python3 -m venv ~/.venvs/cad && ~/.venvs/cad/bin/pip install cadquery-ocp
-  ~/.venvs/cad/bin/python tools/stp_parts.py material/仮置き_0.stp
-
-単位は mm（CAD の座標系そのまま）。URDF への変換式は chair_description/urdf/chair.urdf.xacro の先頭に書いてある。
-"""
+"""STEP アセンブリの部品ごとのバウンディングボックスを一覧表示する（URDF の寸法拾い用）．"""
 import sys
 from OCP.STEPCAFControl import STEPCAFControl_Reader
 from OCP.TDocStd import TDocStd_Document

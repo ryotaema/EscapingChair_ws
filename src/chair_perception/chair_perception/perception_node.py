@@ -1,13 +1,4 @@
-"""カメラ画像 → 姿勢推定 → PersonState。ロジックは core/ に置き、ここは入出力の変換だけ。
-
-入力  front_camera/image_raw, front_camera/camera_info（なければ camera_hfov_deg・camera_d から内部パラメータを作る）
-      レンズ歪みは CameraInfo の d（すべて 0 ならパラメータ camera_d）で、関節の座標だけを補正する
-出力  perception/person_state  : behavior が使う（sim_person・fake_perception と同じトピック）
-      perception/detections    : 人ごとの関節と特徴量（記録・再処理用）
-      perception/debug_image   : 骨格の重ね描き（publish_debug_image が true のとき）
-
-推論は別スレッドで最新の画像だけを処理する（遅れて溜まった画像は捨てる）。
-"""
+"""カメラ画像 → 姿勢推定 → PersonState．"""
 from __future__ import annotations
 
 import threading
@@ -36,8 +27,7 @@ class PerceptionNode(Node):
         model_path = self.declare_parameter("model_path", "").value
         det_thr = self.declare_parameter("detection_score_thr", 0.3).value
         self.debug = self.declare_parameter("publish_debug_image", True).value
-        # 画像の QoS。reliable の送信側（camera_node・Gazebo bridge）には reliable で受ける
-        # （best effort だと大きな画像が DDS で落ちる）。best effort でしか送らないドライバなら best_effort に
+        # 画像の QoS．
         reliability = self.declare_parameter("image_reliability", "reliable").value
 
         self.get_logger().info(f"姿勢推定モデル {model}（{device}）を読み込み中")
@@ -111,8 +101,7 @@ class PerceptionNode(Node):
         if self.debug and self.debug_pub.get_subscription_count() > 0:
             info = f"{infer_ms:.0f}ms latency {latency_ms:.0f}ms people {len(result.people)}"
             self.debug_pub.publish(bgr_to_image(draw(img, result, self.params.keypoint_score_thr, info), msg.header))
-        # 処理した画像どうしのカメラの時刻の間隔．1 枚飛ぶと 2 倍（30 fps なら 67 ms）になる．
-        # 受信キュー（深さ 1）の中で上書きされた画像は「捨てた画像」に数えられないので，これで気づく
+        # 処理した画像どうしのカメラの時刻の間隔．
         gap_ms = (stamp - self._last_stamp) * 1000 if self._last_stamp is not None else 0.0
         self._last_stamp = stamp
         self._log_stats(infer_ms, latency_ms, gap_ms)

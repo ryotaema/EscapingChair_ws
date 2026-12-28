@@ -1,10 +1,4 @@
-"""save_dir に残した画像と出力を 1 枚の画像に並べる（調整用）．
-
-  ros2 run chair_voice voice_sheet ~/voice_log              # ~/voice_log/sheet.jpg を作る
-  ros2 run chair_voice voice_sheet ~/voice_log -n 8 -o a.jpg  # 新しい 8 回分だけ
-
-1 回 1 行：カメラの画像全体（緑の枠が対象の人）｜モデルに見せた画像｜種類・時間・モデルの出力・言ったセリフ
-"""
+"""save_dir に残した画像と出力を 1 枚の画像に並べる（調整用）．"""
 import argparse
 import json
 import os

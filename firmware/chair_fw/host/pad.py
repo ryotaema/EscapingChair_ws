@@ -1,16 +1,4 @@
-"""chair_gui.py 用：コントローラ（F310 / PS など）を pygame（SDL の GameController）で読む．ROS は使わない．
-
-割り当ては ROS の joy_teleop（joy.yaml）と同じ：
-  LB / L1 を押しながら 左スティック上下で前後，右スティック左右で旋回．LT / L2 を半分より深く引くと速く
-  十字キー上 / 下      押している間シリンダを伸ばす / 縮める
-  B / ○                射出（サーボで投げてリンクを戻す）
-  十字キー右 / 左      しゃべる（voice.yaml の button：画像を見て煽る / button_fixed：決まったセリフ．音声タブか自動運転でしゃべる設定のとき）
-  RB / R1 ＋十字キー   上 あいさつ / 下 お別れ / 右 お礼 / 左 自己紹介（同上．押している間シリンダは動かない）
-  自動運転タブの MANUAL で LB＋A 補充準備，X 補充登録，LB＋Y 押し上げ
-  自動運転の MANUAL でも，走行・十字キー上下のシリンダ・B の射出は同じ（GUI が auto_run.py を通して ROS に渡す）
-  LB＋START  自動運転の起動，MANUAL で押し直すと AUTO 開始．BACK で MANUAL
-pygame が無いとき・コントローラがつながっていないときは何もしない（GUI はそのまま使える）．
-"""
+"""chair_gui.py 用：コントローラ（F310 / PS など）を pygameで読む．"""
 import os
 import time
 from dataclasses import dataclass
@@ -23,7 +11,7 @@ except ImportError:  # pygame が無い
     pygame = None
 
 DEADZONE = 0.1
-# 十字キー（上，下，右，左）→ しゃべる kind（-1 = しゃべらない）．joy_map.py の TAUNTS・SHIFT_TAUNTS と同じ
+# 十字キー（上，下，右，左）→ しゃべる kind（-1 = しゃべらない）．
 SAY = (-1, -1, 9, 10)
 SHIFT_SAY = (5, 6, 7, 8)   # RB を押しながら：あいさつ，お別れ，お礼，自己紹介
 RESCAN_S = 1.0   # つながっていないとき，これごとに探し直す
@@ -40,11 +28,11 @@ class PadState:
     auto: bool = False
     manual: bool = False
     cushion: str = ""
-    say: int = -1            # しゃべるボタンを押した瞬間の kind（9 = 画像を見て煽る，10 = 決まったセリフ，5〜8 = 手で出すセリフ，-1 = なし）
+    say: int = -1            # しゃべるボタンを押した瞬間の kind
 
 
 def shape(v, deadzone=DEADZONE):
-    """デッドゾーンを除いて 0〜1 に伸ばし直し，2 乗にする（小さく倒したときはゆっくり）．joy_map.py と同じ"""
+    """デッドゾーンを除いて 0〜1 に伸ばし直し，2 乗にする（小さく倒したときはゆっくり）．"""
     a = abs(v)
     if a <= deadzone:
         return 0.0
@@ -53,7 +41,7 @@ def shape(v, deadzone=DEADZONE):
 
 
 def mix(s: PadState, speed_mv, sign_l, sign_r):
-    """→ 左右の指令 [mV]．どちらかが speed_mv を超えるときは左右を同じ比で縮める（曲がり方を変えない）"""
+    """→ 左右の指令 [mV]．"""
     if not s.deadman:
         return 0, 0
     v, w = shape(s.linear), shape(s.angular)
@@ -101,7 +89,7 @@ class Pad:
                 return
 
     def poll(self) -> PadState:
-        """今の状態．つながっていなければ全部 0"""
+        """今の状態．"""
         if not self.ok:
             return PadState()
         if self.ctl is None:

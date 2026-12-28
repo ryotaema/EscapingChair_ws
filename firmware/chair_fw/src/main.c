@@ -1,5 +1,4 @@
-// EscapingChair 下位マイコン（Raspberry Pi Pico）
-// 仕様: protocol.md，ピン: board.h
+// EscapingChair 下位マイコン 仕様: protocol.md，ピン: board.h
 #include <stdio.h>
 #include <string.h>
 
@@ -17,7 +16,7 @@
 #define FW_VERSION "dev"
 #endif
 
-#define WDT_MS 100         // メインループが止まったらリセット → GPIO はプルダウン → 全入力 OFF
+#define WDT_MS 100  // メインループが止まったらリセット → GPIO はプルダウン → 全入力 OFF
 #define STATUS_PERIOD_MS 20  // 50 Hz
 
 static ctl_t g_ctl;

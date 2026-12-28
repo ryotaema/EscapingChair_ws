@@ -1,4 +1,4 @@
-"""behavior が扱うデータ型と、外部（ROS / テスト）に実装してもらうインターフェース。"""
+"""behavior が扱うデータ型と，外部（ROS / テスト）に実装してもらうインターフェース．"""
 from __future__ import annotations
 
 import math
@@ -55,7 +55,7 @@ class EjectHandle(Protocol):
 
 
 class Actuators(Protocol):
-    """非同期・副作用のある出力。走行指令は毎 tick の戻り値で返すのでここには無い。"""
+    """非同期・副作用のある出力．"""
 
     def eject(self) -> EjectHandle: ...
     def taunt(self, kind: TauntKind, state: str) -> None: ...

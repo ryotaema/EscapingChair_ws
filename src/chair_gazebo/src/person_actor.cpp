@@ -1,11 +1,4 @@
 // sim の人（見えない person モデル）の位置と腰の高さに，人のメッシュ（Gazebo の actor）を合わせて動かす．
-//
-// person モデルは sim_person が動かす（/person/cmd_vel で移動，/person/hip で腰の高さ）．
-// actor は Gazebo が腰の位置を <pose> に固定して脚だけを動かすので，次のように合わせる．
-//   - <pose>：person の位置と向き，高さは hip_height + 腰の下がった量（hip 関節の値．負）
-//   - 腰が下がっていれば sit_down（腰の下がった量から進み具合を決める．しゃがみかけて止まればそこで止まる）
-//   - 動いていれば walk（進んだ距離に合わせて進める），止まっていれば stand
-// 床に座り込む動きは無いので，座った姿勢のまま下げる（脚は床に沈む）．
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -36,7 +29,7 @@ public:
     actor_ = Actor(entity);
     target_ = sdf->Get<std::string>("target", "person").first;
     joint_name_ = sdf->Get<std::string>("hip_joint", "hip").first;
-    hip_height_ = sdf->Get<double>("hip_height", 1.0).first;    // actor の立った腰の高さ [m]
+    hip_height_ = sdf->Get<double>("hip_height", 1.0).first;  // actor の立った腰の高さ [m]
     seated_drop_ = sdf->Get<double>("seated_drop", 0.42).first;  // sim_person の座ったときの腰の下がり [m]
   }
 
@@ -114,9 +107,9 @@ private:
     return kTimes[i] + (kTimes[i + 1] - kTimes[i]) * (x - i);
   }
 
-  static constexpr double kWalkCycle = 5.79;     // walk.dae の長さ [s]
+  static constexpr double kWalkCycle = 5.79;  // walk.dae の長さ [s]
   static constexpr double kWalkDistance = 1.37;  // その間に進む距離 [m]
-  static constexpr double kStandCycle = 8.29;    // stand.dae の長さ [s]
+  static constexpr double kStandCycle = 8.29;  // stand.dae の長さ [s]
 
   Actor actor_;
   Entity model_{kNullEntity};

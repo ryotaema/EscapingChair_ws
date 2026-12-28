@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""chair_gui.py の「自動運転」タブの裏方．robot.launch.py を起動して見張り，GUI と ROS をつなぐ．
-
-GUI が install/setup.bash を読んだ bash から起動する（手で起動するものではない）．
-  標準入力: 1 行 1 命令．ping / auto / manual / reset / reload / ejector_reload / ejector_arm / alarm_reset / stop
-            say N（voice/taunt に kind N を出す．--voice のときしゃべる）
-            MANUAL のときのコントローラ（GUI が MANUAL か確かめてから送る．ROS の joy_teleop と同じ割り当て）:
-            drive LIN ANG TURBO（スティックの値 -1〜1 と LT 0/1 → joy.yaml の速さで manual/cmd_vel．来なくなれば behavior が 0.5 秒で止める），
-            cyl D（+1 伸ばす，-1 縮める，0 止める → manual/cyl．来なくなれば hw_bridge が 0.3 秒で止める），fire（ejector/fire → behavior/ejected）
-  標準出力: 1 行 1 つの JSON．{"k": "log" | "state" | "hw", ...}
-次のどれでも robot.launch.py ごと止める（hw_bridge が出力を全部止めて終わる．通信が切れれば Pico も 200 ms で止まる）:
-  stop が来た，標準入力が閉じた（GUI が落ちた），ping が PING_TIMEOUT_S 来ない（GUI が固まった），このプロセスが死んだ
-"""
+"""chair_gui.py の「自動運転」タブの裏方．"""
 import argparse
 import ctypes
 import json
@@ -37,7 +26,7 @@ quit_reason = []
 def emit(**d):
     try:
         out_q.put_nowait(d)
-    except queue.Full:  # GUI が読んでいない．ここで待つと止められなくなるので捨てる
+    except queue.Full:  # GUI が読んでいない．
         pass
 
 
@@ -57,7 +46,7 @@ def _writer():
         d = out_q.get()
         try:
             line = json.dumps(d, ensure_ascii=False, default=_plain)
-        except (TypeError, ValueError) as e:  # 1 つ送れなくても止まらない（止まると GUI に何も届かなくなる）
+        except (TypeError, ValueError) as e:  # 1 つ送れなくても止まらない
             line = json.dumps({'k': 'log', 'text': f'送れない値を捨てた: {e}'}, ensure_ascii=False)
         try:
             sys.stdout.write(line + '\n')
@@ -73,16 +62,15 @@ def _reader():
 
 
 def _preexec():
-    """親（このプロセス）が死んだら SIGINT を受ける．SIGINT を無視する設定は引き継がない"""
+    """親（このプロセス）が死んだら SIGINT を受ける．"""
     signal.signal(signal.SIGINT, signal.SIG_DFL)
     ctypes.CDLL(None).prctl(1, signal.SIGINT)  # PR_SET_PDEATHSIG
 
 
 def launch_env():
-    """GUI から起動する ROS に音声出力と GPU の設定を渡す。"""
+    """GUI から起動する ROS に音声出力と GPU の設定を渡す．"""
     env = os.environ.copy()
-    # 音は WSL の paplay で鳴らす（powershell.exe はしゃべるたびに Windows のプログラムを起動して重い）．
-    # Windows 側で鳴らすときは CHAIR_WINDOWS_AUDIO=1 を付けて GUI を起動する
+    # 音は WSL の paplay で鳴らす．
     env.setdefault('CHAIR_WINDOWS_AUDIO', '0')
     deps = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..',
                                         '.venv', 'chair-perception'))
@@ -133,7 +121,7 @@ def stop_group(p):
 
 
 def joy_speeds(path):
-    """joy.yaml の joy_teleop の速さと符号（ROS のコントローラと同じ速さで走る）"""
+    """joy.yaml の joy_teleop の速さと符号"""
     from chair_hw.joy_map import JoyConfig
     c = JoyConfig()
     try:
@@ -149,7 +137,7 @@ def joy_speeds(path):
 
 
 def drive_twist(c, lin, ang, turbo):
-    """スティックの値（デッドゾーンを除いて形を整えた -1〜1）→ (v [m/s], w [rad/s])"""
+    """スティックの値→ (v [m/s], w [rad/s])"""
     clip = lambda x: max(-1.0, min(1.0, x))
     v = c.sign_linear * (c.turbo_linear_mps if turbo else c.max_linear_mps) * clip(lin)
     w = c.sign_angular * (c.turbo_angular_rps if turbo else c.max_angular_rps) * clip(ang)
@@ -198,7 +186,7 @@ def main():
             if auto:
                 st['scenario'] = spawn([os.path.join(get_package_prefix('chair_fake'), 'lib', 'chair_fake', 'fake_perception'),
                                         '--ros-args', '-p', f'scenario:={scenario}'])
-        # 最後の射出直後は逃走のセリフがある。観察・クールダウン後に一度だけ案内。
+        # 最後の射出直後は逃走のセリフがある．観察・クールダウン後に一度だけ案内．
         if m.cushions:
             st['empty_announced'] = False
         elif (a.voice and auto and m.ejected and m.state in ('WATCH', 'SEARCH', 'RETURN', 'WARY')
@@ -226,7 +214,7 @@ def main():
             if feedback and a.voice:
                 say(feedback if r.success else 16)
             if cmd == 'fire' and r.success:
-                call('ejected')  # behavior に射出済みと伝える（joy_teleop と同じ．座布団なしで逃げないように）
+                call('ejected')  # behavior に射出済みと伝える
         cli.call_async(Trigger.Request()).add_done_callback(done)
 
     clients = {k: node.create_client(Trigger, v) for k, v in SERVICES.items()}
@@ -254,7 +242,7 @@ def main():
         log(f'しゃべる合図（kind {arg}）を出した')
 
     def poll():
-        """命令と見張り．止める理由があれば quit_reason に入れる"""
+        """命令と見張り．"""
         rclpy.spin_once(node, timeout_sec=0.02)
         while not in_q.empty():
             cmd = in_q.get()

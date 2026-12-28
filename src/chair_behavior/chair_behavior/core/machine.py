@@ -1,20 +1,4 @@
-"""椅子ロボットの状態定義・遷移表と、それを回す ChairBehavior。
-
-状態の階層:
-    ROOT
-    ├─ MANUAL      起動直後もここ（勝手に動かない）
-    ├─ EMERGENCY   どこからでも遷移。復帰は手動リセットのみ（→ MANUAL）
-    └─ AUTO
-       ├─ SEARCH   人を探す
-       ├─ WATCH    人を追跡・接近を監視
-       ├─ WARY     警戒（逃げる準備。射出はしない）
-       ├─ ESCAPE   逃走＋射出（中身は BT）
-       ├─ OBSERVE  座れたかの確認
-       ├─ LOW_HOLD 低姿勢だが座面上か不明（動かない）
-       ├─ OCCUPIED 座られている（動かない）
-       ├─ COOLDOWN 煽り後のクールダウン
-       └─ RETURN   逃げた分だけ前進して元の位置に戻る（人が近づけば WARY へ）
-"""
+"""椅子ロボットの状態定義・遷移表と，それを回す ChairBehavior．"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -36,9 +20,9 @@ class ChairContext:
     actuators: Actuators
     now: float = 0.0
     events: set[str] = field(default_factory=set)
-    cushions: int = -1  # 座布団の残りの枚数（-1 なら params.cushions_per_load．起動したときは入っている前提）
+    cushions: int = -1  # 座布団の残りの枚数
     manual_cmd: tuple[float, float] = (0.0, 0.0)
-    # 走行指令の出力。毎 tick 0 に戻してから状態が書き込む（書かなければ停止）
+    # 走行指令の出力．毎 tick 0 に戻してから状態が書き込む（書かなければ停止）
     cmd_linear: float = 0.0
     cmd_angular: float = 0.0
     dt: float = 0.0
@@ -83,7 +67,7 @@ class EscapeState(State[ChairContext]):
 
 
 class ReturnState(State[ChairContext]):
-    """offset_m が 0 になるまで return_speed_mps で走る（逃げたのが後ろなら前進）。"""
+    """offset_m が 0 になるまで return_speed_mps で走る（逃げたのが後ろなら前進）．"""
 
     def on_update(self, ctx):
         remaining = -ctx.offset_m
@@ -140,7 +124,7 @@ def build_transitions(p: BehaviorParams) -> list[Transition]:
                 T(source, "LOW_HOLD", event="seated", name="low_posture")]
 
     return [
-        # ---- 全状態共通（親に書くと子孫すべてに効く。上ほど優先） ----
+        # ---- 全状態共通（親に書くと子孫すべてに効く．上ほど優先） ----
         T("ROOT", "EMERGENCY", event="estop", name="estop"),
         T("ROOT", "EMERGENCY", event="safety_lost", name="safety_lost"),
         # ---- 運転モード ----
@@ -189,7 +173,7 @@ class StepResult:
 
 
 class ChairBehavior:
-    """入力を受け取り、step() ごとに状態を進めて走行指令を返す。ROS ノードはこれを包むだけ。"""
+    """入力を受け取り，step() ごとに状態を進めて走行指令を返す．"""
 
     COMMANDS = ("auto", "manual", "reset", "reload", "ejected")
 

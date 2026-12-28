@@ -1,6 +1,5 @@
-# hw_bridge（実機の Pico とつなぐ）のパラメータ．firmware/chair_fw/host/chair_gui.py の「設定・射出」タブからも書き換える．
-# 小数のパラメータは小数で書く（1 ではなく 1.0．ROS は型が違うと起動しない）．
-# 書き換えたら colcon build --base-paths src --packages-select chair_bringup（--symlink-install なら不要）
+# hw_bridge（実機の Pico とつなぐ）のパラメータ．chair_gui.py の「設定・射出」タブからも書き換える．
+# 小数のパラメータは 1.0 のように小数で書く（型が違うと ROS が起動しない）．
 hw_bridge:
   ros__parameters:
     port: ""                  # 空なら /dev/chair_mcu か /dev/ttyACM*
@@ -10,26 +9,24 @@ hw_bridge:
     wheel_radius_m: 0.0925    # 仮（sim と同じ．実物を測る）
     tread_m: 0.386            # 仮（左右の車輪の中心の間隔）
     gear_ratio: 100.0         # ギヤヘッド GFS2G100（1/100）
-    pulley_ratio: 0.5         # 出力軸 → 車輪は 44:22 の増速（車輪は出力軸の 2 倍）．車輪 1 回転に出力軸 22/44 回転．モーターから車輪まで 1/50（12/18 プーリ交換．前は 40:44 で 0.9091）
-    sign_l: 1                 # 前進のときの符号（＋ = CW）．動作テストの「走行 L / R」で決める．L / R は実際の車輪（chair_mcu.py の SWAP_LR）
+    pulley_ratio: 0.5         # 出力軸 → 車輪は 44:22 の増速（車輪は出力軸の 2 倍）．
+    sign_l: 1                 # 前進のときの符号（＋ = CW）．
     sign_r: -1
-    mv_per_motor_rpm: 1.565   # 3300 mV 以下で実測（870 mV → 554 r/min，3300 mV → 約 2105 r/min，下限 約 160 mV → 100 r/min が 1 本の直線に乗る）
+    mv_per_motor_rpm: 1.565   # 3300 mV 以下で実測
     mv_offset: 0.0            # 前の 1.209・370.8 では，戻る（0.08 m/s）ときに 1.3 倍速く進み，逃げるたびに元の位置より前に出ていた
-    max_mv: 4700              # 3300 を超えると，ドライバの速度のつまみの速さ（INT.VR）で走る．Pico は 4700 で切る
+    max_mv: 4700              # 3300 を超えると，ドライバの速度のつまみの速さ（INT.VR）で走る．
 
     # --- 射出機構 ---
     # シリンダで座布団を押し上げきってから，サーボでリンクを振って投げる（押し上げきらないと投げられない構造）
-    servo_hold_us: 2130       # 装填の位置（リンクを戻した位置）[µs]．0 = 未定（パルスを出さない）．chair_gui.py のサーボのタブで決める
+    servo_hold_us: 2130       # 装填の位置（リンクを戻した位置）[µs]．0 = 未定
     servo_fire_us: 1350       # 投げ終わりの位置（リンクを振り切った位置）[µs]
-    # 手順の書き方は firmware/chair_fw/host/eject_seq.py．時間はハード班と決める（今は仮）
-    # 座布団は何枚か重ねて入れ，投げるたびに 1 枚分ずつ押し上げる（hw_bridge の cushion.py）．
-    # シリンダの位置は「0 点（一番下まで縮めた）から速さ 100% で伸ばした時間」．12/11 に測った: 1 枚のとき 4800 ms，2 枚のとき 3400 ms
-    cushions_per_load: 4      # 座布団を入れるときの枚数（4 枚まで．robot.launch.py の cushions:=N で変えられる．behavior にも同じ値が渡る）
-    cushion_heights_ms: [4800, 3700, 2600, 1500]  # 残り 1 枚, 2 枚, … のとき，0 点から伸ばす時間（一番上の座布団が投げる高さに来る）．装填枚数分を書く．chair_gui.py の「設定・射出」タブで変えられる
+    # 手順の書き方は firmware/chair_fw/host/eject_seq.py．シリンダの位置は 0 点から速さ 100% で伸ばした時間 [ms]．
+    cushions_per_load: 4      # 座布団を入れるときの枚数
+    cushion_heights_ms: [4800, 3700, 2600, 1500]  # 残り 1 枚, 2 枚, … のとき，0 点から伸ばす時間．
     # 射出：押し上げ済みなら eject_steps だけ，そうでなければ残りの枚数に合わせて押し上げてから eject_steps
-    arm_steps: ["cyl extend 4800", "wait_cyl 5.8"]   # GUI の「① 押し上げきる」用（0 点から 1 枚分）．hw_bridge は使わない（枚数から組み立てる）
+    arm_steps: ["cyl extend 4800", "wait_cyl 5.8"]   # GUI の「① 押し上げきる」用（0 点から 1 枚分）．
     eject_steps: ["servo fire", "wait 0.5", "servo hold", "wait 0.5"]   # 投げてリンクを戻す
     arm_after_eject: true     # 投げてリンクを戻したら，座布団が残っていれば続けて次の 1 枚を押し上げておく
-    reload_steps: ["servo hold", "wait 0.5", "cyl retract 7000", "wait_cyl 7.5"]   # 座布団を入れられるようにする（全ストローク約 5.6 秒より長く縮める）
-    lower_when_empty: true    # 最後の 1 枚を投げたら，リンクを戻してシリンダを 0 点まで下げる（戻ってきたらすぐ座布団を入れられる）
+    reload_steps: ["servo hold", "wait 0.5", "cyl retract 7000", "wait_cyl 7.5"]   # 座布団を入れられるようにする
+    lower_when_empty: true    # 最後の 1 枚を投げたら，リンクを戻してシリンダを 0 点まで下げる
     home_on_start: false      # true なら，つないだら reload_steps を実行する（シリンダが動くので注意）

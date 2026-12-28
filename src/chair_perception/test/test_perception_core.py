@@ -11,12 +11,12 @@ from chair_perception.core.params import PerceptionParams
 from chair_perception.core.pipeline import Pipeline
 from chair_perception.core.synthetic import DetectorModel, degrade, faces_camera, joints_3d, observe, torso_context
 
-# URDF の仮置きと同じ: 背もたれ上部 x=-0.07 z=0.86、20° 下向き、水平画角 90°、640x480
+# URDF の仮置きと同じ: 背もたれ上部 x=-0.07 z=0.86，20° 下向き，水平画角 90°，640x480
 CAM = CameraModel.from_fov(640, 480, math.radians(90), [-0.07, 0.0, 0.86], math.radians(20))
 
 
 def person(x, y=0.0, hip=0.9, facing_camera=True):
-    yaw = math.pi if facing_camera else 0.0  # 椅子は +x を向く。人がこちらを向く = -x 向き
+    yaw = math.pi if facing_camera else 0.0  # 椅子は +x を向く．
     return observe(CAM, joints_3d(x, y, yaw, hip), facing_camera)
 
 
@@ -131,7 +131,7 @@ def test_faces_camera():
 
 
 def test_degraded_keypoints_still_measure():
-    # sim の疑似認識と同じ程度の誤差（画素 2 px、関節の抜け 5%）でも距離と腰の高さが大きく外れない
+    # sim の疑似認識と同じ程度の誤差（画素 2 px，関節の抜け 5%）でも距離と腰の高さが大きく外れない
     rng = np.random.default_rng(0)
     errs = []
     for _ in range(50):
@@ -166,7 +166,7 @@ def test_measure_with_distortion(x, y, hip, yaw):
 
 
 def test_distortion_matters_off_center():
-    # 画像の端に写る人は、補正しないと腰の高さが数 cm 以上ずれる
+    # 画像の端に写る人は，補正しないと腰の高さが数 cm 以上ずれる
     kp, sc = observe(CAM_D, joints_3d(3.0, 1.5, math.pi), True)
     assert abs(measure(kp, sc, CAM, PerceptionParams()).hip_height_m - 0.9) > 0.04
 
@@ -183,7 +183,7 @@ def noisy_run(xs, params=None, fps=30, seed=0):
 
 
 def test_standing_far_is_not_approach():
-    # 3 m で立っているだけなら、距離のノイズがあっても APPROACH がほとんど出ない
+    # 3 m で立っているだけなら，距離のノイズがあっても APPROACH がほとんど出ない
     r = noisy_run([3.0] * 240)[30:]
     assert sum(t.j.intent == INTENT_APPROACH for t in r) < 0.05 * len(r)
     # 以前の 0.4 s の最小二乗では 3 割前後出ていた
@@ -212,13 +212,13 @@ def test_range_filter_rejects_jump_then_resets():
     f.update(1.0, 3.0)  # 推定方法の切り替えなどで 1 フレームだけ飛んだ
     assert f.distance == pytest.approx(2.0, abs=0.01)
     for i in range(p.outlier_reset):
-        f.update(1.0 + (i + 1) / 30, 3.0)  # 飛んだまま続けば、そちらに移る
+        f.update(1.0 + (i + 1) / 30, 3.0)  # 飛んだまま続けば，そちらに移る
     assert f.distance == pytest.approx(3.0, abs=0.01)
 
 
 # ---------- 姿勢推定の弱点のまね（カメラ位置の比較用） ----------
 def test_torso_context_matches_camera_coverage():
-    # 仮置きでは 0.45 m に立つ人の胴はほとんど写らない。1.1 m・30°・103° なら半分写る
+    # 仮置きでは 0.45 m に立つ人の胴はほとんど写らない．1.1 m・30°・103° なら半分写る
     tall = CameraModel.from_fov(640, 480, math.radians(103), [-0.07, 0.0, 1.1], math.radians(30))
     ideal = lambda cam: np.array([cam.project(p, distort=False) for p in joints_3d(0.45, 0.0, 0.0)])
     assert torso_context(ideal(CAM), 480) < 0.25
@@ -238,7 +238,7 @@ def test_detector_model_misses_hips_when_close():
 from chair_perception.core.camera import (normalize_rotation, rotate_image,  # noqa: E402
                                           rotate_intrinsics, rotate_pixels)
 
-# 前カメラ 640x480 のキャリブレーション（innomaker_u20cam_640x480.yaml）に近い値．接線方向も 0 でなくする
+# 前カメラ 640x480 のキャリブレーションに近い値．
 K_RAW = [497.0, 0.0, 322.5, 0.0, 498.5, 236.0, 0.0, 0.0, 1.0]
 D_RAW = {"plumb_bob": [-0.42, 0.21, 0.0021, -0.0013, -0.05],
          "rational_polynomial": [-0.4, 0.2, 0.002, -0.001, -0.05, 0.01, 0.02, -0.03],
@@ -331,7 +331,7 @@ def test_sit_sign_on_back_off_by_default():
 
 
 def test_back_without_front_is_not_sit_sign():
-    """カメラの後ろから来て、背を向けたまま椅子の前を通る人（正面を見ていない）"""
+    """カメラの後ろから来て，背を向けたまま椅子の前を通る人（正面を見ていない）"""
     r = run_sequence(_turn_frames(front=False), PerceptionParams(sit_sign_on_back=True))
     assert all(t.j.intent != INTENT_SIT_SIGN for t in r)
 
@@ -365,7 +365,7 @@ def test_back_standing_farther_is_not_sit_sign():
 
 
 def test_crouch_facing_chair_is_not_sit_sign():
-    """椅子の方を向いたまましゃがむ（非常停止ボタンに手を伸ばす）のは座る兆候にしない．背を向けてなら座る兆候"""
+    """椅子の方を向いたまましゃがむ（非常停止ボタンに手を伸ばす）のは座る兆候にしない．"""
     fps = 15
     def frames(facing):
         return ([(0.8, 0.9, facing)] * fps + [(0.8, 0.9 - 0.3 * i / fps, facing) for i in range(fps)]

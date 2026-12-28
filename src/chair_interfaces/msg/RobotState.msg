@@ -1,4 +1,4 @@
-# behavior ノードの現在状態。音声・UI・ログが参照する。
+# behavior ノードの現在状態．音声・UI・ログが参照する．
 std_msgs/Header header
 string state            # 末端の状態名（例: WATCH）
 string path             # 階層パス（例: ROOT/AUTO/WATCH）

@@ -72,7 +72,7 @@ STL と図（`stl/`，`preview/`）は git に入れていない．使う前に�
 要るのは Python 3 と numpy，VTK（`python3 -c "import vtk"` が通ればよい），断面図には matplotlib．
 
 ```bash
-cd ~/playGround/EscapingChair_ws/mechanical/camera_mount
+cd mechanical/camera_mount   # ワークスペースから
 python3 gen_camera_mount.py                                               # 既定の値で stl/ に書く
 python3 gen_camera_mount.py --check --set holder_body=14.0 lens_od=15.6   # 断面図（preview/）で確かめる
 python3 gen_camera_mount.py --set holder_body=14.0 lens_od=15.6           # stl/ に書く（数秒）

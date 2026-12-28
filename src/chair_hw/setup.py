@@ -12,10 +12,10 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='ryota',
-    maintainer_email='ryota.ema9646@gmail.com',
+    maintainer='ryotaema',
+    maintainer_email='147678932+ryotaema@users.noreply.github.com',
     description='実機（Pico）とつなぐ hw_bridge，コントローラで操作する joy_teleop',
-    license='TBD',
+    license='MIT',
     entry_points={
         'console_scripts': [
             'hw_bridge = chair_hw.hw_bridge:main',

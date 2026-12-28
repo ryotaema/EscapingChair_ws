@@ -1,4 +1,4 @@
-"""接近中の画像と同じ撮影時刻の骨格を組にして、上半身の見やすい1枚を残す。"""
+"""接近中の画像と同じ撮影時刻の骨格を組にして，上半身の見やすい1枚を残す．"""
 from collections import OrderedDict
 
 
@@ -40,7 +40,7 @@ class Capture:
         span = (person.bbox_x_max - person.bbox_x_min) / w
         clipped = (person.bbox_x_min < .02*w or person.bbox_x_max > .98*w
                    or person.bbox_y_min < .02*h)
-        # 肩・肘・腰の信頼度を優先。画面端で切れる人と小さすぎる人を避ける。
+        # 肩・肘・腰の信頼度を優先．画面端で切れる人と小さすぎる人を避ける．
         confidence = sum(person.scores[i] for i in (5, 6, 7, 8, 11, 12)) / 6
         score = confidence + .3 * min(span, .6) - .25 * clipped
         self.count += 1

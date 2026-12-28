@@ -1,12 +1,4 @@
-"""ROS 非依存の階層型ステートマシン（HSM）。
-
-- 状態は親子関係を持てる。親に書いた遷移は子孫すべてに効く（例: ROOT -> EMERGENCY）。
-- 遷移は「イベント名」「状態の滞在時間（after）」「ガード関数」の組み合わせで発火する。
-- 1 step で発火する遷移は最大 1 つ。外側（親）の遷移ほど優先し、同じ階層では表の順。
-- 遷移した tick では遷移先の on_update は呼ばない（次の tick から）。
-- 遷移先が現在アクティブな状態（自分または祖先）の場合は無視する。
-  estop のように出続けるイベントでも再突入を繰り返さないため。
-"""
+"""ROS 非依存の階層型ステートマシン（HSM）．"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -16,18 +8,18 @@ C = TypeVar("C")
 
 
 class State(Generic[C]):
-    """状態の基底クラス。必要なフックだけオーバーライドする。"""
+    """状態の基底クラス．"""
 
     def __init__(self, name: str, parent: Optional[str] = None, initial: Optional[str] = None):
         self.name = name
         self.parent = parent
-        self.initial = initial  # 子を持つ場合、入ったときに降りる子状態
+        self.initial = initial  # 子を持つ場合，入ったときに降りる子状態
 
     def on_enter(self, ctx: C) -> None:
         pass
 
     def on_update(self, ctx: C) -> Optional[str]:
-        """毎 step 呼ばれる。結果イベント（例: "escape_done"）を返すと遷移判定に使われる。"""
+        """毎 step 呼ばれる．"""
         return None
 
     def on_exit(self, ctx: C) -> None:
@@ -102,10 +94,7 @@ class HierarchicalStateMachine(Generic[C]):
         self._enter(ctx, self._descend([self._root]), now)
 
     def step(self, ctx: C, events: set[str], now: float) -> Optional[TransitionRecord]:
-        """1. 外部イベント・時間で遷移できるなら、状態の更新をせずに遷移する
-             （非常停止の tick に走行・射出の処理を走らせないため）
-           2. 遷移しなければ状態を更新し、結果イベントを加えてもう一度判定する
-        """
+        """1. 外部イベント・時間で遷移できるなら，状態の更新をせずに遷移する  2. 遷移しなければ状態を更新し，結果イベントを加えてもう一度判定する"""
         record = self._try_transition(ctx, events, now)
         if record is not None:
             return record

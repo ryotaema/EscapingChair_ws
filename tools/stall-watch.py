@@ -1,16 +1,5 @@
 #!/usr/bin/env python3
-"""PC（WSL）が一瞬止まるのを測る．自動運転と同時に，別の端末で動かしておく．
-
-  python3 tools/stall-watch.py          # このプログラム自身が止まった長さ（ROS なしで動く）
-  python3 tools/stall-watch.py --ros    # ＋ カメラ・安全信号・認識のトピックが途切れた長さ
-
-0.05 秒ごとに時計を見て，次に見るまでが threshold（既定 0.25 秒）より長ければ「止まった」として 1 行出す．
-  単調時計（monotonic）と，ふつうの時計（壁時計）の両方で測る．WSL 全体が止まると，単調時計は進まず，
-  あとで壁時計だけが飛ぶことがあるので，両方を出す．
---ros のときは，トピックの届く間隔が threshold を超えたら出す（自動運転で使うのと同じ ROS の設定で起動する．
-  Start-Chair.cmd で起動したときは ROS_LOCALHOST_ONLY=1 ROS_DOMAIN_ID=0 を付ける）．
-Ctrl+C で終わると，回数・長さの最大・止まりの間隔（何秒ごとか）をまとめて出す．記録は ~/chair_stall_logs/ に CSV で残る．
-"""
+"""PC（WSL）が一瞬止まるのを測る．"""
 import argparse
 import csv
 import datetime

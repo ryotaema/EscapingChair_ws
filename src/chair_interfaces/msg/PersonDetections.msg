@@ -1,4 +1,4 @@
-# 1 フレームぶんの検出結果。header.stamp は元画像のタイムスタンプ。
+# 1 フレームぶんの検出結果．header.stamp は元画像のタイムスタンプ．
 std_msgs/Header header
 PersonDetection[] people
 int32 target_index      # PersonState の対象に選んだ人（いなければ -1）

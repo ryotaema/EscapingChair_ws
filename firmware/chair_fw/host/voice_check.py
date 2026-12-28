@@ -1,12 +1,5 @@
 #!/usr/bin/env python3
-"""chair_gui.py の「音声」タブの裏方．voice_node（と，選べばカメラと認識）を起動し，GUI のボタンでしゃべらせる．
-
-GUI が install/setup.bash を読んだ bash から起動する（手で起動するものではない）．
-  標準入力: 1 行 1 命令．ping / say N（voice/taunt に kind N を出す） / check（Ollama と VOICEVOX を確かめ直す） / stop
-  標準出力: 1 行 1 つの JSON．{"k": "log" | "server" | "said", ...}
-止め方は auto_run.py と同じ（stop，標準入力が閉じた，ping が来ない，このプロセスが死んだ）．
-椅子は走らない（Pico につながっていなくてよい）．
-"""
+"""chair_gui.py の「音声」タブの裏方．"""
 import argparse
 import json
 import os
@@ -27,7 +20,7 @@ def _get(url, timeout=2.0):
 
 
 def check_servers(ollama_url, voicevox_url, model):
-    """Ollama・モデル・VOICEVOX が使えるかを確かめて GUI に送る（数秒かかることがあるので別のスレッドで）"""
+    """Ollama・モデル・VOICEVOX が使えるかを確かめて GUI に送る"""
     d = {'k': 'server', 'ollama': '', 'model': False, 'voicevox': ''}
     try:
         d['ollama'] = json.loads(_get(ollama_url + '/api/version')).get('version', '?')

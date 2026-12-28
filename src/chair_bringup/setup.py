@@ -16,8 +16,8 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='ryota',
-    maintainer_email='ryota.ema9646@gmail.com',
+    maintainer='ryotaema',
+    maintainer_email='147678932+ryotaema@users.noreply.github.com',
     description='launch と設定ファイル',
-    license='TBD',
+    license='MIT',
 )

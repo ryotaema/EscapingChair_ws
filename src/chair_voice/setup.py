@@ -12,10 +12,10 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='ryota',
-    maintainer_email='ryota.ema9646@gmail.com',
+    maintainer='ryotaema',
+    maintainer_email='147678932+ryotaema@users.noreply.github.com',
     description='椅子がしゃべる voice_node（Ollama で画像からセリフを作り，VOICEVOX で鳴らす）',
-    license='TBD',
+    license='MIT',
     entry_points={
         'console_scripts': [
             'voice_node = chair_voice.voice_node:main',

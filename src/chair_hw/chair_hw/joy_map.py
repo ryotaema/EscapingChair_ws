@@ -1,11 +1,4 @@
-"""コントローラ（sensor_msgs/Joy）→ 手動の走行・シリンダ・サービスの呼び出し．ROS に依存しない（テストできるように）．
-
-ボタンとスティックの番号は game_controller_node（SDL の GameController）の標準の並び．PS のコントローラでは
-  ボタン: 0 ×，1 ○，2 □，3 △，4 SHARE / CREATE，5 PS，6 OPTIONS，9 L1，10 R1，11〜14 十字キー（上・下・左・右）
-  軸:     0 左スティック 左右，1 左スティック 上下，2 右スティック 左右，3 右スティック 上下（上・左が ＋），4 L2 / LT，5 R2 / RT
-Logitech F310（XInput）では ×→A，○→B，□→X，△→Y，SHARE→BACK，OPTIONS→START，PS→ロゴ，L1→LB，R1→RB（同じ番号）．
-コントローラによって違うことがあるので，ros2 topic echo /joy で確かめて joy.yaml で変える．
-"""
+"""コントローラ（sensor_msgs/Joy）→ 手動の走行・シリンダ・サービスの呼び出し．"""
 from dataclasses import dataclass
 
 
@@ -22,19 +15,19 @@ class JoyConfig:
     deadzone: float = 0.1
     button_deadman: int = 9       # L1：押している間だけ走る・射出機構を動かせる
     button_turbo: int = 10        # R1（-1 で使わない）
-    axis_turbo: int = -1          # トリガで速くする（4 = L2 / LT．-1 で使わない）．半分より深く引いたら
-    button_eject: int = 1         # ○ 射出（サーボで投げるだけ．シリンダは動かさない）
+    axis_turbo: int = -1          # トリガで速くする．
+    button_eject: int = 1         # ○ 射出
     button_arm: int = 3           # △ 押し上げる
     button_reload: int = 0        # × 座布団を入れられるようにする（リンクを戻して縮める）
     button_loaded: int = 2        # □ 座布団を入れたことを behavior に伝える
-    button_cyl_up: int = 11       # 十字キー 上：押している間シリンダを伸ばす（MANUAL のとき．L1 は要らない）
+    button_cyl_up: int = 11       # 十字キー 上：押している間シリンダを伸ばす
     button_cyl_down: int = 12     # 十字キー 下：縮める
     button_auto: int = 6          # OPTIONS（L1 と一緒に）：AUTO
     button_manual: int = 4        # SHARE：MANUAL（いつでも．止めたいとき）
     button_reset: int = 5         # PS（L1 と一緒に）：非常停止のあとの復帰
-    button_taunt: int = 14        # 十字キー 右：しゃべる（voice.yaml の button．画像を見て煽る．いつでも．-1 で使わない）
-    button_taunt_fixed: int = 13  # 十字キー 左：しゃべる（voice.yaml の button_fixed．決まったセリフ）
-    button_voice_shift: int = -1  # 押しながら十字キーで手で出すセリフ（joy.yaml で R1 = 10．button_turbo と同じ番号にしない．-1 で使わない）
+    button_taunt: int = 14        # 十字キー 右：しゃべる
+    button_taunt_fixed: int = 13  # 十字キー 左：しゃべる
+    button_voice_shift: int = -1  # 押しながら十字キーで手で出すセリフ
 
 
 # ボタン → (呼ぶサービス, L1 が要るか, MANUAL のときだけか)
@@ -50,8 +43,7 @@ ACTIONS = {
 
 # しゃべるボタン → voice/taunt の kind（TauntEvent．9 = KIND_BUTTON（画像を見て煽る），10 = KIND_BUTTON_FIXED（決まったセリフ））
 TAUNTS = {'taunt': 9, 'taunt_fixed': 10}
-# R1（button_voice_shift）を押しながら十字キー → kind（5 あいさつ，6 お別れ，7 お礼，8 自己紹介）．
-# このときシリンダは動かさない（十字キー上下と同じボタンなので）
+# R1を押しながら十字キー → kind．
 SHIFT_TAUNTS = {'cyl_up': 5, 'cyl_down': 6, 'taunt': 7, 'taunt_fixed': 8}
 
 
@@ -63,7 +55,7 @@ class JoyOutput:
     deadman: bool = False     # L1 を押している
     services: tuple = ()      # 今回押されたボタンで呼ぶサービス
     refused: tuple = ()       # 押されたが条件を満たさなかったもの (名前, 理由)
-    taunts: tuple = ()        # 今回押されたしゃべるボタンの kind（L1 も MANUAL も要らない）
+    taunts: tuple = ()        # 今回押されたしゃべるボタンの kind
 
 
 def _get(seq, i, default=0):
@@ -71,7 +63,7 @@ def _get(seq, i, default=0):
 
 
 def _shape(v, deadzone):
-    """デッドゾーンを除いて 0〜1 に伸ばし直す（小さく倒したときにゆっくり動けるように 2 乗に近い形）"""
+    """デッドゾーンを除いて 0〜1 に伸ばし直す"""
     a = abs(v)
     if a <= deadzone:
         return 0.0
@@ -85,7 +77,7 @@ class JoyMapper:
         self.prev = []
 
     def update(self, axes, buttons, state: str) -> JoyOutput:
-        """axes・buttons: Joy の値．state: behavior の状態（MANUAL など．分からなければ ''）"""
+        """axes・buttons: Joy の値．"""
         c = self.cfg
         out = JoyOutput()
         deadman = bool(_get(buttons, c.button_deadman))

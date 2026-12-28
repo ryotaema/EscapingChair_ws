@@ -1,4 +1,4 @@
-"""実機や ROS を起動せずに、通信スレッドの指令と記録を照合する。"""
+"""実機や ROS を起動せずに，通信スレッドの指令と記録を照合する．"""
 from collections import deque
 from unittest.mock import Mock, call
 

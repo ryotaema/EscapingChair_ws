@@ -1,8 +1,4 @@
-"""カメラなしで behavior を動かすための疑似認識ノード。
-
-- キーボードモード（既定）: 数字キーで人の状態を切り替える。ros2 run で端末から起動すること。
-- シナリオモード: scenario パラメータに YAML を渡すと、時刻順にプリセットを再生する。
-"""
+"""カメラなしで behavior を動かすための疑似認識ノード．"""
 import select
 import sys
 import termios
@@ -30,7 +26,7 @@ class FakePerception(Node):
         if scenario_path:
             with open(scenario_path) as f:
                 self._scenario = sorted(yaml.safe_load(f)["steps"], key=lambda s: s["at"])
-            self._t0 = None  # sim 時間では /clock 受信前は 0 なので、時刻が進んでから記録する
+            self._t0 = None  # sim 時間では /clock 受信前は 0 なので，時刻が進んでから記録する
             self.create_timer(0.05, self._play)
             self.get_logger().info(f"シナリオ再生: {scenario_path}")
 

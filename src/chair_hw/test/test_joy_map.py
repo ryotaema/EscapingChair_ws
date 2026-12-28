@@ -96,7 +96,7 @@ def test_taunt_buttons_work_any_time_once():
 def test_shift_with_dpad_sends_manual_lines_and_holds_cylinder():
     m = JoyMapper(JoyConfig(button_turbo=-1, button_voice_shift=R1))
     out = m.update(axes(), buttons(R1, UP), 'MANUAL')
-    assert out.taunts == (5,) and out.cyl == 0     # R1＋上：あいさつ．シリンダは動かさない
+    assert out.taunts == (5,) and out.cyl == 0     # R1＋上：あいさつ．
     assert m.update(axes(), buttons(R1, UP), 'MANUAL').taunts == ()  # 押しっぱなしでは 1 回だけ
     assert m.update(axes(), buttons(R1, DOWN), 'MANUAL').taunts == (6,)
     assert m.update(axes(), buttons(R1, 14), 'WATCH').taunts == (7,)

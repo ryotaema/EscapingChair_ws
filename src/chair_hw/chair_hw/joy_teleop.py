@@ -1,15 +1,4 @@
-"""コントローラで手動操作するノード．game_controller_node（joy パッケージ）の joy を読み，次に振り分ける（割り当ては joy_map.py と joy.yaml）．
-
-  走行          manual/cmd_vel（Twist）→ behavior が MANUAL のときだけ cmd_vel に出す
-  シリンダ      manual/cyl（Int8：+1 伸ばす，-1 縮める）→ hw_bridge
-  射出など      ejector/fire・arm・reload，behavior/auto・manual・reset・reload を呼ぶ．
-                射出できたら behavior/ejected も呼ぶ（射出済みにして，座布団を入れるまで逃げないようにする）
-  しゃべる      voice/taunt（TauntEvent）→ voice_node．十字キー右で画像を見て煽る，左で決まったセリフ，R1＋十字キーで手で出すセリフ（いつでも）
-
-L1 を押している間だけ走る（L2 / LT で最高速）．射出（サーボだけ）・十字キーのシリンダは behavior が MANUAL のときだけ（L1 は要らない）．
-コントローラの入力が joy_timeout_s 来なくなったら（線が抜けた，電池切れ）止める．
-AUTO（LB＋START）のとき，座布団が残っていて押し上げていなければ，先に押し上げてから AUTO にする（逃げる瞬間に投げるため）．
-"""
+"""コントローラで手動操作するノード．"""
 import dataclasses
 import json
 import time
@@ -40,7 +29,7 @@ class JoyTeleop(Node):
         self.drive_until = 0.0
         self.cyl_sent = False
         self.hw = {}              # hw/status（JSON）
-        self.pending_auto = None  # 押し上げを頼んだ時刻（押し上げ終わったら AUTO にする）
+        self.pending_auto = None  # 押し上げを頼んだ時刻
         self.cmd_pub = self.create_publisher(Twist, 'manual/cmd_vel', 10)
         self.cyl_pub = self.create_publisher(Int8, 'manual/cyl', 10)
         self.taunt_pub = self.create_publisher(TauntEvent, 'voice/taunt', 10)
@@ -90,7 +79,7 @@ class JoyTeleop(Node):
 
     def _need_arm(self):
         h = self.hw
-        # 残りは behavior の枚数で見る（最後の 1 枚を投げて下げたあと，hw_bridge は入れ直した前提の枚数になっている）
+        # 残りは behavior の枚数で見る
         return bool(h) and self.cushions > 0 and not h.get('armed') and not h.get('sequence')
 
     def _check_pending(self, now):

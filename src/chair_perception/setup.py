@@ -15,10 +15,10 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    maintainer='ryota',
-    maintainer_email='ryota.ema9646@gmail.com',
-    description='カメラ画像から人の関節を推定し、距離・姿勢・座る兆候を判定する',
-    license='TBD',
+    maintainer='ryotaema',
+    maintainer_email='147678932+ryotaema@users.noreply.github.com',
+    description='カメラ画像から人の関節を推定し，距離・姿勢・座る兆候を判定する',
+    license='MIT',
     tests_require=['pytest'],
     entry_points={
         'console_scripts': [

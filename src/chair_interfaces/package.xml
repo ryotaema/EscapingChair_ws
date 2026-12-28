@@ -4,8 +4,8 @@
   <name>chair_interfaces</name>
   <version>0.0.0</version>
   <description>逃げる椅子ロボットのメッセージ定義</description>
-  <maintainer email="ryota.ema9646@gmail.com">ryota</maintainer>
-  <license>TBD</license>
+  <maintainer email="147678932+ryotaema@users.noreply.github.com">ryotaema</maintainer>
+  <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>rosidl_default_generators</buildtool_depend>

@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-"""ROS 2 で大きな画像を 30 fps で渡せるかを確かめる（docs/dds_image_transport.md）．
-
-試験用の画像（既定 640x480 bgr8，約 0.9 MB）を別のプロセスから 30 Hz で送り，届いた fps・遅れ・まとまって
-届いた割合を測る．Fast DDS の既定と，同梱の設定（共有メモリ 16 MB）で順に測って並べる．
-カメラも認識も要らない．新しい PC（ロボットに載せるノートなど）で最初に 1 回走らせる．
-
-  source install/setup.bash
-  python3 tools/dds_image_check.py                      # 既定と同梱の設定を 60 秒ずつ
-  python3 tools/dds_image_check.py --seconds 300        # 長めに（悪い時間は数分おきに来ることがある）
-  python3 tools/dds_image_check.py --size 1280x720      # 解像度を変えたとき
-  python3 tools/dds_image_check.py --profiles bundled   # 同梱の設定だけ
-
-結果の見方: 「遅れ」の中央値が数 ms，p99 が 33 ms（1 枚分）より十分小さく，「まとまり」が 0% ならよい．
-"""
+"""ROS 2 で大きな画像を 30 fps で渡せるかを確かめる．"""
 import argparse
 import array
 import os

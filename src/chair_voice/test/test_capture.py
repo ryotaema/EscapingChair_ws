@@ -1,4 +1,4 @@
-"""ROSメッセージを使うが、実機・モデル・音声出力は不要。"""
+"""ROSメッセージを使うが，実機・モデル・音声出力は不要．"""
 import threading
 import time
 from unittest.mock import Mock
