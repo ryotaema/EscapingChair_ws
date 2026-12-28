@@ -1,7 +1,6 @@
-# PC（hw_bridge）⇔ Pico 通信仕様（叩き台 v0）
+# PC（hw_bridge）⇔ Pico 通信仕様
 
-ピンは [src/board.h](src/board.h)．
-`[未定]` はまだ決めていないこと．
+ピンは [src/board.h](src/board.h)，時間のしきい値は [src/control.h](src/control.h)．
 
 ## 方針
 - **Pico は「ハードの制約を守る I/O 装置」**．運動学（`cmd_vel` → 各輪）や速度の校正テーブルは PC 側（`hw_bridge`）に置き，あとから変えやすくする．
@@ -81,7 +80,7 @@
 | `v_drv_bat_mv` | u16 | 駆動電池（リレーの前） |
 | `v_ctrl_mv` | u16 | 制御 LiPo |
 
-- 換算: ギヤ出力軸の回転数 = `rpm / 5`．車輪の回転数はさらにプーリ比で割る（[未定]）．
+- 換算: ギヤ出力軸の回転数 = `rpm / 100`（BLH230K-100）．車輪はその 2 倍（プーリ 44:22 の増速）．
 - `ESTOP` = 遮断の前が 15V 以上かつ後ろが 5V 未満．`DRIVE_POWER` = 後ろが 18V 以上．しきい値は仮．
 
 ## タイムアウトと状態
@@ -96,12 +95,12 @@
 
 - 通信が戻っても，0 の指令が一度来るまでは動かない（復帰した瞬間に古い指令で急に動かないように）．
   behavior は通信断で EMERGENCY に入り，復帰は手動リセット（`cmd_vel` = 0）なので，普段の運用ではすぐ RUNNING に戻る．
-- Pico の WDT は 100 ms [未定]．メインループが止まったらリセット → GPIO がプルダウン → 全入力 OFF．
+- Pico の WDT は 100 ms．メインループが止まったらリセット → GPIO がプルダウン → 全入力 OFF．
 
 ## 方向の切り替え（Pico の中）
 符号が変わる指令が来たら:
 1. START/STOP を OFF（減速停止），`DIR_CHANGING` を立てる．
-2. SPEED のパルスが 100 ms 来なくなるまで待つ [未定] しきい値．待つ間も新しい指令は受け付け，符号が元に戻れば 4 へ．
+2. SPEED のパルスが 100 ms 来なくなるまで待つ．待つ間も新しい指令は受け付け，符号が元に戻れば 4 へ．
 3. CW/CCW を切り替え，10 ms 待つ．
 4. 速度指令を出し，START/STOP を ON，`DIR_CHANGING` を下ろす．
 
@@ -113,10 +112,10 @@
 | ROS 側 | 向き | 内容 |
 |---|---|---|
 | `cmd_vel`（Twist） | 購読 | 差動 2 輪の運動学 → 各輪の回転数 → 校正テーブルで mV → `CMD_DRIVE`（50 Hz で送り続ける．`cmd_vel` が 0.3 s 来なければ 0） |
-| `safety/status`（SafetyStatus） | 配信 | `STATUS` の `ESTOP`，`DRIVE_POWER` から．`STATUS` が 200 ms 来なければ**配信しない**（behavior が 0.5 s で EMERGENCY に入る） |
-| `ejector/eject`（Trigger） | サービス | サーボと電動シリンダの手順を実行 [未定] 順番とタイミング（ハード班と決める） |
+| `safety/status`（SafetyStatus） | 配信 | `STATUS` の `ESTOP`，`DRIVE_POWER` から．`STATUS` が 200 ms 来なければ**配信しない**（behavior が `safety_timeout_s`（1.0 s）で EMERGENCY に入る） |
+| `ejector/eject`，`fire`，`arm`，`reload`（Trigger） | サービス | 射出・投げるだけ・押し上げ・入れ直しの手順を実行（手順は `hardware.yaml`） |
 | `odom`（Odometry） | 配信 | `count` から（方向は指令から推定．外力で回されたときはずれる） |
-| `hw/status`（新規 msg [未定]） | 配信 | 電圧，アラーム，回転数，`rx_errors` など．ログ・UI 用 |
+| `hw/status`（String．JSON） | 配信 | 電圧，アラーム，回転数，`rx_errors` など．ログ・UI 用 |
 | `hw/alarm_reset`（Trigger） | サービス | `CMD_ALARM_RESET` を送る |
 
 - パラメータ: 車輪径，トレッド，ギヤ比 100（BLH230K-100），プーリ比，左右の取り付けの向き，校正テーブル（mV → rpm）．YAML に置く．

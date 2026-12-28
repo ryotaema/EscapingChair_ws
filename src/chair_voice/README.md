@@ -167,4 +167,4 @@ Windows 11 の WSL2 に Ubuntu 22.04 と ROS 2 Humble を入れれば，同じ�
   - こうしないなら，`voice.yaml` の `ollama_url` と `voicevox_url` を Windows の IP にする．Ollama は環境変数 `OLLAMA_HOST=0.0.0.0` で起動する．
 - **カメラ**：WSL からは USB のカメラが見えないことが多い．`source:=` に写真のフォルダか動画を渡して試すのが簡単．
 
-本番は，スピーカーとカメラが付いている椅子のノート PC で動かす．WSL から Wi-Fi 越しに実機の ROS とつなぐのは，DDS の探索が通らないことがあるので勧めない．
+実機は，スピーカーとカメラをつないだ PC の中で全部動かす（WSL なら `Start-Chair.cmd`）．Wi-Fi 越しに別の PC の ROS とつなぐのは，DDS の探索が通らないことがあるので勧めない．

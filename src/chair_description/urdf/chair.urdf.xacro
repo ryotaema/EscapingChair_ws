@@ -20,7 +20,7 @@
   <xacro:property name="caster_y" value="0.21"/>
   <xacro:property name="caster_radius" value="0.02"/>
 
-  <!-- カメラ: 背もたれ上部・前向き・やや下向き（取り付け位置は未定） -->
+  <!-- カメラ: 背もたれ上部・前向き（sim 用の値．実機の取り付けは perception.yaml） -->
   <xacro:property name="camera_x" value="-0.07"/>
   <xacro:property name="camera_z" value="0.86"/>
   <xacro:property name="camera_pitch" value="0.35"/>    <!-- 下向き [rad] ≈ 20° -->

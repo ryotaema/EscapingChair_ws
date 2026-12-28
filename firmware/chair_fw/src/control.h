@@ -6,7 +6,7 @@
 // モーターの番号（STATUS の並びと同じ）
 enum { M_DRV_L = 0, M_DRV_R = 1, M_SHT_A = 2, M_SHT_B = 3, M_COUNT = 4 };
 
-// 時間のしきい値 [ms]（protocol.md で [未定] のもの．実機で決める）
+// 時間のしきい値 [ms]
 #define CTL_CMD_TIMEOUT_MS 200  // CMD_DRIVE が来なければ減速停止
 #define CTL_SWITCH_GAP_MS 10  // 入力を切り替える間隔
 #define CTL_DIR_STOP_MS 100  // SPEED がこの時間来なければ「止まった」（方向切り替え用）
