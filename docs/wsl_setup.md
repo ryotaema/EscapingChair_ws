@@ -17,7 +17,7 @@ WSL の `voice_node` が，`localhost:11434`（Ollama）と `localhost:50021`（
 | 状態遷移の確認（`fake.launch.py`），しゃべる，写真・動画での認識 | できる |
 | Gazebo のシミュレーション | できる（PC によっては重い） |
 | USB カメラ | そのままでは見えない．写真か動画を使う（実機の前カメラは下の `Start-Chair.cmd` が usbipd-win で渡す） |
-| 椅子の実機を動かす | できる．この手順のあと，README の[「Windows から WSL 2 で起動する」](../README.md#windows-から-wsl-2-で起動する)（`Start-Chair.cmd`） |
+| 椅子の実機を動かす | できる．この手順のあと，[使い方の「Windows から WSL 2 で起動する」](usage.md#windows-から-wsl-2-で起動する)（`Start-Chair.cmd`） |
 
 必要なもの：Windows 11 22H2 以降（手順 2 のミラーモードに要る）．GPU は NVIDIA を想定．なくても CPU で動く．
 
@@ -244,7 +244,7 @@ ros2 launch chair_bringup sim.launch.py
 ros2 launch chair_bringup sim.launch.py gui:=false   # 重いとき：画面なし
 ```
 
-ほかの起動のしかたは [README](../README.md)．
+ほかの起動のしかたは [使い方](usage.md)．
 
 ## ふだんの使い方
 
