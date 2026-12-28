@@ -7,6 +7,17 @@
 
 ![システム構成](docs/images/system.svg)
 
+## 安全について
+
+人が座ろうとした椅子を引くロボットなので，使い方を誤ると人が転んでけがをする．
+
+- 座布団を入れずに逃げない作りにしてある（座布団がなければ逃げない）．この決まりを外さない．
+- 人に試すときは周りを空け，非常停止のボタンを手元に置く．床は柔らかいマットにする．
+- 子ども，高齢者，体の具合が悪い人には使わない．
+- 試す人には，椅子が逃げることを先に伝える．
+
+このリポジトリは MIT ライセンスで，動作や安全を保証しない．
+
 ## 機体
 
 | 項目 | 内容 |
@@ -19,7 +30,7 @@
 | 電源 | 駆動 24 V，制御 7.4 V．非常停止でリレーが駆動系を切る |
 | 操作 | Logitech F310（手動操作・座布団の入れ直し・AUTO の開始） |
 
-回路の構成は [docs/images/circuit.svg](docs/images/circuit.svg)，制御ソフトの構成は [docs/architecture.md](docs/architecture.md)．
+電装（電源，制御基板，ピン）は [docs/hardware.md](docs/hardware.md)，制御ソフトの構成は [docs/architecture.md](docs/architecture.md)．基板の回路図そのものは含まない．
 
 ## 構成
 
@@ -29,7 +40,7 @@
 | `firmware/chair_fw` | Pico のファーム，動作テストの GUI（`host/chair_gui.py`），配線後の確認 |
 | `tools/` | 起動スクリプト（WSL），カメラのキャリブレーション，sim の評価，音声の評価 |
 | `mechanical/` | カメラのケース（スクリプトで生成），椅子の CAD |
-| `docs/` | 構成，実機の調整，WSL での準備 |
+| `docs/` | 電装，制御ソフトの構成，実機の調整，WSL での準備 |
 | `voice/` | 音声の最初の試作（Windows 用．今は `chair_voice` を使う） |
 
 ## パッケージ
@@ -200,8 +211,9 @@ ros2 run chair_perception perception_replay bags/sit_try1 --params src/chair_per
 ## テスト
 
 ```bash
-colcon test --packages-select chair_behavior chair_perception --event-handlers console_direct+
+colcon test --packages-select chair_behavior chair_perception chair_hw chair_voice --event-handlers console_direct+
 # もしくは: cd src/chair_behavior && python3 -m pytest test
+cd firmware/chair_fw && python3 -m pytest test && make -C test   # GUI（pygame が要る）とファームの判断部分
 ```
 
 状態遷移や安全ルール（二重射出しない，非常停止後に勝手に復帰しない等）を変えたら

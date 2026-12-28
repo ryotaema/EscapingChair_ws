@@ -122,7 +122,8 @@ def test_cushion_press_once(app, monkeypatch, button, cmd):
     app.auto.hw.update(connected=True, armed=False)
     app._tick_auto(10, p.poll())
     app._tick_auto(10, p.poll())
-    assert app.auto.send.call_args_list == [call('ping'), call(cmd), call('ping')]
+    sent = [c for c in app.auto.send.call_args_list if not c.args[0].startswith('drive ')]  # LB を押している間は走行の指令（0）も送る
+    assert sent == [call('ping'), call(cmd), call('ping')]
     p.poll()
     keys.clear()
     p.poll()
